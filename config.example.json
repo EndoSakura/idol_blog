@@ -1,0 +1,106 @@
+{
+  "download_dir": "downloads",
+  "folder_layout": "by_member",
+  "save_post_text": true,
+  "save_meta_json": true,
+  "max_download_workers": 8,
+  "http_proxy": "",
+  "request_timeout": 20,
+  "enabled_sites": [
+    "sakurazaka46",
+    "hinatazaka46",
+    "nogizaka46",
+    "bokuao"
+  ],
+  "cache": {
+    "enabled": true,
+    "dir": "data/cache",
+    "max_size_gb": 10.0,
+    "list_ttl_seconds": 45,
+    "member_list_ttl_seconds": 90,
+    "detail_ttl_hours": 168,
+    "artist_ttl_hours": 12,
+    "image_ttl_days": 30,
+    "tiktok_api_ttl_seconds": 300,
+    "min_host_interval_ms": 250,
+    "stale_on_error": true
+  },
+  "translation": {
+    "enabled": true,
+    "engine": "auto",
+    "auto_translate_on_open": true,
+    "auto_translate_new": false,
+    "default_view_mode": "bilingual",
+    "openai_base_url": "https://api.openai.com/v1",
+    "openai_api_key": "",
+    "openai_model": "gpt-4o-mini"
+  },
+  "monitor": {
+    "enabled": true,
+    "interval_seconds": 60,
+    "auto_download_mode": "all",
+    "notify_mode": "all",
+    "notify_on_initial_seed": false,
+    "stealth_jitter": true
+  },
+  "instagram": {
+    "monitor_enabled": true,
+    "monitor_scope": "starred_only",
+    "monitor_interval_minutes": 30,
+    "monitor_batch_size": 4,
+    "backfill_batch_size": 3,
+    "backfill_min_revisit_seconds": 120,
+    "api_ttl_seconds": 300,
+    "stories_enabled": true,
+    "auto_download_stories": true,
+    "stories_ttl_seconds": 180
+  },
+  "tiktok": {
+    "monitor_enabled": true,
+    "monitor_interval_minutes": 30,
+    "monitor_pages": 1,
+    "max_backfill_pages": 20,
+    "backfill_pages_per_click": 1,
+    "auto_download_mode": "none"
+  },
+  "youtube": {
+    "monitor_enabled": true,
+    "monitor_interval_minutes": 45
+  },
+  "x": {
+    "custom_accounts": {},
+    "custom_tags": {},
+    "disabled_presets": [],
+    "max_backfill_pages": 12
+  },
+  "tab_refresh": {
+    "enabled": true,
+    "debounce_ms": 800,
+    "min_global_gap_seconds": 3,
+    "cooldown_seconds": {
+      "feed": 90,
+      "instagram": 300,
+      "tiktok": 300,
+      "youtube": 600,
+      "x": 180
+    }
+  },
+  "notifications": {
+    "windows_toast": true,
+    "browser_push": true,
+    "webhook_type": "none",
+    "webhook_url": "",
+    "telegram_bot_token": "",
+    "telegram_chat_id": "",
+    "bark_url": "",
+    "serverchan_key": "",
+    "pushplus_token": ""
+  },
+  "web": {
+    "host": "0.0.0.0",
+    "port": 8765
+  },
+  "custom_aliases": {},
+  "custom_ig_handles": {},
+  "starred_members": []
+}

@@ -1,0 +1,34 @@
+# Local runtime data, databases, caches & downloaded media (contain user config & local files)
+data/
+downloads/
+*_auth.json
+*_profile/
+*.db
+*.db-wal
+*.db-shm
+*.log
+*.pid
+
+# Python artifacts & virtual environments
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+.eggs/
+build/
+dist/
+.venv/
+venv/
+env/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# OS & IDE files
+.DS_Store
+Thumbs.db
+desktop.ini
+.vscode/
+.idea/
+*.swp
+*.swo

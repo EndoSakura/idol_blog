@@ -1,0 +1,26 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "sakamichi-blog-hub"
+version = "1.5.0"
+description = "Cross-platform Sakamichi & Bokuao idol media grabber, bilingual translator, and multi-platform aggregator (Blog / Instagram / TikTok / YouTube / X)"
+readme = "README.md"
+license = { text = "MIT" }
+requires-python = ">=3.10"
+dependencies = [
+    "requests>=2.31.0",
+]
+
+[project.optional-dependencies]
+qr = ["pyqrcode>=1.2.1"]
+
+[project.scripts]
+sakamichi-blog = "sakamichi_blog.cli:main"
+
+[tool.setuptools.packages.find]
+include = ["sakamichi_blog*"]
+
+[tool.setuptools.package-data]
+sakamichi_blog = ["static/*"]

@@ -1,0 +1,24 @@
+{
+  "name": "坂道博客抓图助手",
+  "short_name": "坂道抓图",
+  "description": "樱坂46 / 日向坂46 博客更新实时监控与中文名极速抓图工具",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#0f1117",
+  "theme_color": "#e87ea1",
+  "orientation": "portrait-primary",
+  "icons": [
+    {
+      "src": "/apple-touch-icon.png",
+      "sizes": "180x180",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

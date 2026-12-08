@@ -1,0 +1,3 @@
+requests>=2.31.0
+# Optional: enable inline QR code generation for mobile LAN access
+# pyqrcode>=1.2.1

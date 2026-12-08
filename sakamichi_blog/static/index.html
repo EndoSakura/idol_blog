@@ -1,0 +1,1137 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="theme-color" content="#f19db5" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+  <meta name="apple-mobile-web-app-title" content="坂道抓图" />
+  <title>坂道 &amp; 仆青助手｜乃木坂46 · 樱坂46 · 日向坂46 · 仆青</title>
+  <link rel="manifest" href="/manifest.json" />
+  <link rel="icon" type="image/svg+xml" href="/icon.svg" />
+  <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png" />
+  <link rel="preload" href="/style.css" as="style" />
+  <link rel="preload" href="/app.js" as="script" />
+  <link rel="stylesheet" href="/style.css" />
+</head>
+<body>
+  <!-- Top Navbar -->
+  <header class="topbar">
+    <div class="topbar-inner">
+      <div class="brand" id="brandHome" role="button" tabindex="0">
+        <span class="brand-logo">46</span>
+        <div class="brand-text">
+          <span class="brand-title">坂道博客抓图</span>
+          <span class="brand-sub" id="monitorPill">
+            <span class="status-dot" id="monitorDot"></span>
+            <span id="monitorLabel">连接中...</span>
+          </span>
+        </div>
+      </div>
+
+      <nav class="desktop-nav" aria-label="主导航">
+        <button class="nav-pill active" data-tab="feed" title="最新博客">博客</button>
+        <button class="nav-pill" data-tab="instagram" title="Instagram">IG</button>
+        <button class="nav-pill" data-tab="hinata-msg" title="日向坂46 Message">MSG</button>
+        <button class="nav-pill" data-tab="gallery" title="图片画廊">画廊</button>
+        <button class="nav-pill" data-tab="tiktok" title="TikTok">TikTok</button>
+        <button class="nav-pill" data-tab="youtube" title="YouTube">YouTube</button>
+        <button class="nav-pill" data-tab="x" title="X 第三方">X</button>
+        <button class="nav-pill" data-tab="members" title="成员 & 简称">成员</button>
+        <button class="nav-pill" data-tab="stats" title="全站数据统计">统计</button>
+        <button class="nav-pill" data-tab="settings" title="通知 & 设置">设置</button>
+      </nav>
+
+      <div class="topbar-actions">
+        <button class="icon-btn" id="btnCheckNow" title="刷新当前页面最新数据">
+          <span class="btn-ico">🔄</span>
+          <span class="hide-sm">刷新博客</span>
+        </button>
+        <button class="icon-btn" id="btnPhoneModal" title="iOS / 手机访问与局域网地址">
+          <span class="btn-ico">📱</span>
+          <span class="hide-sm">手机</span>
+        </button>
+        <button class="icon-btn" id="btnTheme" title="切换深浅色主题">🌙</button>
+      </div>
+    </div>
+  </header>
+
+  <!-- Main Content -->
+  <main class="container">
+    <!-- Hero Quick Grab Bar (Always visible on feed & accessible via Ctrl/Cmd+K) -->
+    <section class="hero-card" id="heroSection">
+      <div class="hero-header">
+        <div>
+          <h1>中文名 / 简称极速抓图</h1>
+          <p class="hero-desc">输入成员中文名、简称、外号或日文名，秒抓最新一篇博客全部原图</p>
+        </div>
+        <div class="hero-count-wrap">
+          <label for="grabCount" class="count-label">抓取篇数</label>
+          <select id="grabCount" class="count-select">
+            <option value="1" selected>最新 1 篇</option>
+            <option value="2">最新 2 篇</option>
+            <option value="3">最新 3 篇</option>
+            <option value="5">最新 5 篇</option>
+          </select>
+        </div>
+      </div>
+
+      <div class="search-box-wrap">
+        <div class="search-input-row">
+          <span class="search-ico">🔍</span>
+          <input
+            type="search"
+            id="quickSearchInput"
+            class="search-input"
+            placeholder="试试输入：瞳月、小光、寿司、小鱼、果步、天酱、保乃、正源司..."
+            autocomplete="off"
+            enterkeyhint="search"
+          />
+          <button id="btnQuickGrab" class="primary-btn">抓取图片</button>
+        </div>
+        <div id="autocompleteList" class="autocomplete-dropdown hidden"></div>
+      </div>
+
+      <div class="quick-chips" id="quickChips"></div>
+    </section>
+
+    <!-- Instant Grab Result Panel -->
+    <section id="grabResultPanel" class="result-panel hidden"></section>
+
+    <!-- TAB 1: Latest Blog Feed -->
+    <section class="tab-panel active" id="tab-feed">
+      <div class="toolbar">
+        <div class="filter-group" id="feedSiteFilters">
+          <button class="chip active" data-site="">全部团体</button>
+          <button class="chip chip-sakura" data-site="sakurazaka46">樱坂46</button>
+          <button class="chip chip-hinata" data-site="hinatazaka46">日向坂46</button>
+          <button class="chip chip-nogi" data-site="nogizaka46">乃木坂46</button>
+          <button class="chip chip-bokuao" data-site="bokuao">仆青</button>
+          <button class="chip" data-site="other">其他</button>
+          <button class="chip" id="btnFeedStarred">★ 仅关注</button>
+          <button class="chip" id="btnFeedDownloaded">已抓图</button>
+        </div>
+        <div class="toolbar-right">
+          <span class="tab-sync-pill hidden" id="syncPill-feed"></span>
+          <span class="stat-text" id="statsSummary"></span>
+          <button class="ghost-btn hidden" id="btnRefreshFeed">拉取最新列表</button>
+        </div>
+      </div>
+
+      <div class="blog-grid" id="blogGrid"></div>
+      <div class="load-more-wrap">
+        <button class="ghost-btn hidden" id="btnLoadMorePosts">加载更多（获取更早 10 篇）</button>
+      </div>
+    </section>
+
+    <!-- TAB 1.5: Member Instagram (Blog-Parity Grabbing, Translation & Monitoring) -->
+    <section id="tab-hinata-msg" class="tab-panel">
+      <div id="hmExpiredBanner" class="result-panel hidden" style="margin-bottom:10px;padding:10px 14px;border-color:#e11d48;background:rgba(225,29,72,0.08);">
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;">
+          <span>⚠️ <b>登录凭证已失效</b>：请点击右侧按钮快速完成二次登录。</span>
+          <button type="button" class="primary-btn small" id="btnHmRelogin">🔄 立即二次登录</button>
+        </div>
+      </div>
+
+      <div class="toolbar">
+        <div class="filter-group" id="hmTypeFilters">
+          <button class="chip active" data-type="">全部</button>
+          <button class="chip" data-type="text">📝 文字</button>
+          <button class="chip" data-type="picture">🖼️ 图片</button>
+          <button class="chip" data-type="video">🎬 视频</button>
+          <input id="hmQueryInput" type="search" class="mini-input" placeholder="🔍 搜索消息内容..." />
+        </div>
+        <div class="toolbar-right">
+          <span class="stat-text" id="hmAuthStatusBadge" title="登录状态">⚪ 未登录</span>
+          <button type="button" class="ghost-btn small" id="btnHmLogin" title="登录或更新日向坂 Message 凭证">🔑 凭证</button>
+          <button class="ghost-btn small hidden" id="btnHmSync">🔄 同步最新</button>
+          <button class="ghost-btn small" id="btnHmOpenFolder">📂 MSG 目录</button>
+        </div>
+      </div>
+
+      <div id="hmGrid" style="max-width:740px;margin:0 auto;display:flex;flex-direction:column;gap:14px;"></div>
+      <div class="load-more-wrap" style="margin-top:14px;">
+        <button type="button" class="ghost-btn" id="btnHmLoadMore">📥 加载更早历史消息</button>
+      </div>
+    </section>
+
+    <section class="tab-panel" id="tab-instagram">
+      <div class="hero-card ig-hero-card">
+        <div class="hero-header">
+          <div>
+            <h1>📷 成员 Instagram 原图 & 快拍存档</h1>
+            <p class="hero-desc">自动从四团官网发现成员官方 IG，输入中文名/简称/外号、@IG账号或帖子/快拍链接，秒抓最新多图、24小时快拍原图视频与配文翻译</p>
+          </div>
+          <div class="hero-count-wrap">
+            <label for="igGrabCount" class="count-label">抓取条数</label>
+            <select id="igGrabCount" class="count-select">
+              <option value="1" selected>最新 1 条</option>
+              <option value="2">最新 2 条</option>
+              <option value="3">最新 3 条</option>
+              <option value="5">最新 5 条</option>
+            </select>
+          </div>
+        </div>
+
+        <div class="search-box-wrap ig-search-wrap">
+          <div class="search-input-row">
+            <span class="search-ico">📷</span>
+            <input
+              type="search"
+              id="igSearchInput"
+              class="search-input"
+              placeholder="输入成员中文名/简称（如：寿司、保乃、夏铃、贺喜、仁爱）、@用户名 或帖子/快拍链接..."
+              autocomplete="off"
+              enterkeyhint="search"
+            />
+            <button id="btnIgQuickGrab" class="primary-btn">抓取 IG 原图</button>
+            <button id="btnIgLatestLink" class="ghost-btn" title="向所有镜像接口查询该成员最新的帖子链接，并可直接抓取">🔗 最新链接</button>
+            <button id="btnIgGrabStories" class="ghost-btn ig-story-grab-btn" title="抓取并永久存档该成员 24 小时内的公开快拍（防过期）">⚡ 抓快拍</button>
+          </div>
+          <div id="igAutocompleteList" class="autocomplete-dropdown hidden"></div>
+        </div>
+
+        <div class="quick-chips" id="igQuickChips"></div>
+      </div>
+
+      <!-- Instant IG Grab Result Panel -->
+      <section id="igGrabResultPanel" class="result-panel hidden"></section>
+
+      <div class="toolbar toolbar-stacked">
+        <div class="toolbar-row">
+          <div class="filter-group" id="igSiteFilters">
+            <button class="chip active" data-site="">全部</button>
+            <button class="chip chip-sakura" data-site="sakurazaka46">樱坂46</button>
+            <button class="chip chip-hinata" data-site="hinatazaka46">日向坂46</button>
+            <button class="chip chip-nogi" data-site="nogizaka46">乃木坂46</button>
+            <button class="chip chip-bokuao" data-site="bokuao">仆青</button>
+            <button class="chip" data-site="following" title="展示你个人 IG 账号关注的人的最新帖子">❤️ 我的关注</button>
+            <button class="chip" data-site="other">其他</button>
+          </div>
+          <div class="filter-group">
+            <button class="chip" id="btnIgStarred">★ 仅星标</button>
+            <button class="chip" id="btnIgDownloaded">已抓图</button>
+            <div class="tr-seg ig-kind-seg" id="igKindFilters">
+              <button type="button" class="tr-seg-btn" data-kind="all">全部</button>
+              <button type="button" class="tr-seg-btn active" data-kind="posts">📝 帖子</button>
+              <button type="button" class="tr-seg-btn" data-kind="stories">⚡ 快拍</button>
+            </div>
+          </div>
+        </div>
+        <div class="toolbar-row toolbar-row-sub">
+          <div class="filter-group">
+            <span class="tab-sync-pill hidden" id="syncPill-instagram"></span>
+            <span class="stat-text" id="igActiveFilterWrap"></span>
+            <span class="stat-text" id="igAuthStatusBadge" title="IG 登录状态">⚪ 镜像模式</span>
+          </div>
+          <div class="toolbar-right">
+            <button class="primary-btn small hidden" id="btnIgRefresh" title="拉取当前筛选分类或我的关注的最新 IG 动态">🔄 刷新动态</button>
+            <button class="ghost-btn small" id="btnIgRefreshStories" title="拉取并永久保存当前筛选成员的 24 小时公开快拍">⚡ 快拍</button>
+            <button class="ghost-btn small" id="btnIgLoginAuth" title="登录自己的 Instagram 账号启用高速直连与我的关注流">🔑 凭证</button>
+            <button class="ghost-btn small" id="btnIgCustomManage" title="添加或删除自定义 Instagram 监控账号（归入「其他」分类）">➕ 自定义</button>
+            <button class="ghost-btn small" id="btnIgSyncHandles" title="扫描四团官网成员页自动发现最新官方 IG 账号">🔎 官网</button>
+            <button class="ghost-btn small" id="btnIgOpenFolder" title="打开本地 Instagram 下载目录">📂 目录</button>
+          </div>
+        </div>
+      </div>
+
+      <section id="igCustomPanel" class="result-panel hidden" style="margin-bottom:12px;">
+        <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:10px;">
+          <input id="igCustomTargetInput" type="text" class="mini-input" placeholder="输入 IG 账号 ID（如 xxx 或 @xxx）或个人主页链接" style="flex:1;min-width:220px;" />
+          <input id="igCustomLabelInput" type="text" class="mini-input" placeholder="备注名称（可选）" style="width:160px;" />
+          <button type="button" class="primary-btn small" id="btnIgCustomAdd">添加到「其他」监控</button>
+        </div>
+        <div id="igCustomList" style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;"></div>
+      </section>
+
+      <div class="ig-accounts-bar" id="igAccountsBar"></div>
+      <div class="ig-stories-strip hidden" id="igStoriesStrip"></div>
+
+      <div class="blog-grid" id="igGrid"></div>
+      <div class="load-more-wrap">
+        <button class="ghost-btn hidden" id="btnLoadMoreIgPosts">加载更多（获取更早 10 条）</button>
+        <div class="load-more-hint hidden" id="hintLoadMoreIg"></div>
+      </div>
+    </section>
+
+    <!-- TAB 2: Downloaded Image Gallery -->
+    <section class="tab-panel" id="tab-gallery">
+      <div class="toolbar">
+        <div class="filter-group" id="gallerySiteFilters">
+          <button class="chip active" data-site="">全部原图</button>
+          <button class="chip chip-sakura" data-site="sakurazaka46">樱坂46</button>
+          <button class="chip chip-hinata" data-site="hinatazaka46">日向坂46</button>
+          <button class="chip chip-nogi" data-site="nogizaka46">乃木坂46</button>
+          <button class="chip chip-bokuao" data-site="bokuao">仆青</button>
+          <button class="chip" data-site="other">其他</button>
+        </div>
+        <div class="toolbar-right">
+          <div class="tr-seg" id="gallerySourceSeg" style="margin-right:2px;">
+            <button type="button" class="tr-seg-btn active" data-src="all">✨ 全部</button>
+            <button type="button" class="tr-seg-btn" data-src="blog">📝 博客</button>
+            <button type="button" class="tr-seg-btn" data-src="ig">📷 IG</button>
+          </div>
+          <input type="search" id="galleryFilterInput" class="mini-input" placeholder="按成员/标题筛选..." />
+          <button class="ghost-btn" id="btnOpenRootFolder">📂 打开本地下载目录</button>
+          <button class="ghost-btn" id="btnRefreshGallery">刷新画廊</button>
+        </div>
+      </div>
+      <p class="ios-hint-bar">💡 手机端点击图片可全屏左右滑动浏览，长按原图可直接「存储到“照片”」，或点击单篇博客的「打包 ZIP」一键保存。</p>
+      <div class="gallery-grid" id="galleryGrid"></div>
+    </section>
+
+    <!-- TAB 3: TikTok HD Video Collector -->
+    <section class="tab-panel" id="tab-tiktok">
+      <div class="card tiktok-hero">
+        <div class="card-head" style="margin-bottom:10px;">
+          <div>
+            <h2>🎬 官方 TikTok 视频收集 & HD 原视频下载</h2>
+            <p class="form-help">自动抓取 <b>@sakurazaka46.officialtk</b>、<b>@hinatazakanews</b>、<b>@nogizaka46_official</b> 与 <b>@bokuao_official</b> 视频及封面，按成员 Tag 归类，并通过 <b>tiksave.io</b> 下载最高清 HD 无水印 MP4 原视频。</p>
+          </div>
+          <div class="inline-actions">
+            <select id="tkSyncPages" class="count-select" title="每个账号同步页数">
+              <option value="1">各同步 1 页</option>
+              <option value="2" selected>各同步 2 页</option>
+              <option value="4">各同步 4 页</option>
+            </select>
+            <button class="primary-btn small" id="btnSyncTiktok">🔄 同步最新视频</button>
+          </div>
+        </div>
+
+        <div class="tiktok-search-row">
+          <input
+            type="search"
+            id="tkQueryInput"
+            class="search-input tk-input"
+            placeholder="输入成员中文名/简称筛选或抓HD视频（如：桃实、果步、爱季、天酱），或直接粘贴 TikTok 链接..."
+          />
+          <button class="ghost-btn" id="btnTkFilter">筛选</button>
+          <button class="primary-btn" id="btnTkGrab">⚡ 抓 HD 原视频</button>
+        </div>
+      </div>
+
+      <div class="toolbar">
+        <div class="filter-group" id="tkSiteFilters">
+          <button class="chip active" data-site="">全部账号</button>
+          <button class="chip chip-sakura" data-site="sakurazaka46">樱坂46</button>
+          <button class="chip chip-hinata" data-site="hinatazaka46">日向坂46</button>
+          <button class="chip chip-nogi" data-site="nogizaka46">乃木坂46</button>
+          <button class="chip chip-bokuao" data-site="bokuao">仆青</button>
+          <button class="chip" data-site="other">其他</button>
+          <button class="chip" id="btnTkDownloaded">已存 HD</button>
+        </div>
+        <div class="toolbar-right">
+          <span class="tab-sync-pill hidden" id="syncPill-tiktok"></span>
+          <span class="stat-text" id="tkActiveTagWrap"></span>
+          <span class="stat-text" id="tkAuthStatusBadge" title="TikTok 登录状态">⚪ 镜像模式</span>
+          <button class="ghost-btn small" id="btnTkLoginAuth" title="登录自己的 TikTok 账号启用官网实时直连（失败自动兜底镜像源）">🔑 凭证</button>
+          <span class="stat-text" id="tkAutoDlBadge"></span>
+          <button class="ghost-btn small" id="btnTkAutoDlManage" title="配置 TikTok 新视频的自动下载 HD 策略与指定成员">⚡ 自动下载设置</button>
+          <button class="ghost-btn small" id="btnTkOpenFolder">📂 TikTok 目录</button>
+        </div>
+      </div>
+
+      <section id="tkAutoDlPanel" class="result-panel hidden" style="margin-bottom:12px;">
+        <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;padding-bottom:10px;margin-bottom:10px;border-bottom:1px dashed var(--border);">
+          <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+            <strong style="font-size:13px;">全局自动下载 HD 策略：</strong>
+            <div class="tr-seg" id="tkAutoDlModeSeg">
+              <button type="button" class="tr-seg-btn active" data-mode="none">关闭</button>
+              <button type="button" class="tr-seg-btn" data-mode="starred_only">★ 仅星标成员</button>
+              <button type="button" class="tr-seg-btn" data-mode="all">全部新视频</button>
+            </div>
+          </div>
+          <span class="stat-text">下方「指定成员」无论全局策略是否关闭都会自动下载 HD</span>
+        </div>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:10px;">
+          <input id="tkAutoDlInput" type="text" class="mini-input" placeholder="输入指定成员中文名/简称（如：大野爱实、村井优、瞳月）" style="flex:1;min-width:220px;" />
+          <button type="button" class="primary-btn small" id="btnTkAutoDlAdd">添加到自动下载 HD</button>
+        </div>
+        <div id="tkAutoDlList" style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;"></div>
+      </section>
+
+      <div class="tiktok-grid" id="tiktokGrid"></div>
+      <div class="load-more-wrap">
+        <button class="ghost-btn hidden" id="btnLoadMoreTiktok">加载更多（获取更早 10 条）</button>
+        <div class="load-more-hint hidden" id="hintLoadMoreTiktok"></div>
+      </div>
+    </section>
+
+    <!-- TAB 3.5: Official YouTube Channels (Browse-Only) -->
+    <section class="tab-panel" id="tab-youtube">
+      <div class="card tiktok-hero">
+        <div class="card-head" style="margin-bottom:10px;">
+          <div>
+            <h2>📺 官方 YouTube 视频聚合（仅浏览 · 暂不提供下载）</h2>
+            <p class="form-help">聚合 <b>樱坂46（官方 + 櫻坂チャンネル）</b>、<b>日向坂46（官方 + 日向坂ちゃんねる）</b>、<b>乃木坂46（官方 + 乃木坂配信中）</b> 与 <b>仆青官方频道</b> 最新视频，自动识别成员标签并本地缓存缩略图。</p>
+          </div>
+          <div class="inline-actions">
+            <span class="tab-sync-pill hidden" id="syncPill-youtube"></span>
+            <button class="primary-btn small hidden" id="btnSyncYoutube">🔄 同步最新 YouTube</button>
+          </div>
+        </div>
+
+        <div class="tiktok-search-row">
+          <input
+            type="search"
+            id="ytQueryInput"
+            class="search-input tk-input"
+            placeholder="输入成员中文名/简称（如：小樱、阿和、瞳月、果步、仁爱）或视频标题关键词筛选..."
+          />
+          <button class="primary-btn" id="btnYtFilter">筛选</button>
+        </div>
+        <div class="yt-channel-bar" id="ytChannelLinks"></div>
+      </div>
+
+      <div class="toolbar">
+        <div class="filter-group" id="ytSiteFilters">
+          <button class="chip active" data-site="">全部团体</button>
+          <button class="chip chip-sakura" data-site="sakurazaka46">樱坂46</button>
+          <button class="chip chip-hinata" data-site="hinatazaka46">日向坂46</button>
+          <button class="chip chip-nogi" data-site="nogizaka46">乃木坂46</button>
+          <button class="chip chip-bokuao" data-site="bokuao">仆青</button>
+          <button class="chip" data-site="other">其他</button>
+        </div>
+        <div class="toolbar-right">
+          <span class="stat-text" id="ytActiveTagWrap"></span>
+        </div>
+      </div>
+
+      <div class="filter-group" id="ytChannelFilters" style="margin-bottom:14px;"></div>
+
+      <div class="youtube-grid" id="youtubeGrid"></div>
+      <div class="load-more-wrap">
+        <button class="ghost-btn hidden" id="btnLoadMoreYoutube">加载更多</button>
+        <div class="load-more-hint hidden" id="hintLoadMoreYoutube"></div>
+      </div>
+    </section>
+
+    <!-- TAB 3.8: X (Twitter) / Third-Party Community & Official Related Accounts/Tags (On-Demand Only) -->
+    <section class="tab-panel" id="tab-x">
+      <div class="card x-hero-card">
+        <div class="card-head" style="margin-bottom:10px;">
+          <div>
+            <h2>𝕏 X / 第三方关联账号 &amp; 话题标签（按需主动刷新）</h2>
+            <p class="form-help">聚合各团官方、冠番综艺、广播电台等 X 账号与热门关联 <code>#Tag</code>（通过第三方聚合免登录直连）。<b>不做后台定时自动轮询</b>，仅在点击进入本页或手动点击时控频刷新。</p>
+          </div>
+          <div class="inline-actions" style="flex-wrap:wrap;">
+            <span class="tab-sync-pill hidden" id="syncPill-x"></span>
+            <button class="primary-btn small" id="btnSyncX">🔄 刷新 X 动态</button>
+            <button class="ghost-btn small" id="btnXManageSources">⚙️ 管理账号/标签</button>
+            <button class="ghost-btn small" id="btnXOpenFolder" title="打开本地 X 原图保存目录">📂 X 目录</button>
+          </div>
+        </div>
+
+        <div class="tiktok-search-row">
+          <input
+            type="search"
+            id="xQueryInput"
+            class="search-input tk-input"
+            placeholder="输入关键词、@账号、#标签、成员简称筛选，或直接粘贴 x.com / twitter.com 推文链接..."
+          />
+          <button class="ghost-btn" id="btnXFilter">筛选</button>
+          <button class="primary-btn" id="btnXGrabUrl">⚡ 抓取 X 链接</button>
+        </div>
+
+        <div id="xSourceManager" class="x-source-manager hidden">
+          <div class="x-sm-head">
+            <strong>添加自定义关联 X 账号或 #Tag</strong>
+            <button type="button" class="ghost-btn small" id="btnCloseXSourceMgr">收起</button>
+          </div>
+          <div class="x-sm-form">
+            <select id="xAddSite" class="count-select">
+              <option value="sakurazaka46">樱坂46</option>
+              <option value="hinatazaka46">日向坂46</option>
+              <option value="nogizaka46">乃木坂46</option>
+              <option value="bokuao">仆青</option>
+            </select>
+            <select id="xAddType" class="count-select">
+              <option value="account">@ X 账号</option>
+              <option value="tag"># 话题标签</option>
+            </select>
+            <input type="text" id="xAddValue" class="mini-input" placeholder="如：@sakura_drama 或 #櫻坂46全国ツアー" style="flex:1;min-width:180px;" />
+            <input type="text" id="xAddLabel" class="mini-input" placeholder="显示备注名（可选）" style="width:150px;" />
+            <button type="button" class="primary-btn small" id="btnXAddSource">➕ 添加</button>
+          </div>
+          <div id="xSourceMgrList" class="x-sm-list"></div>
+        </div>
+      </div>
+
+      <div class="toolbar">
+        <div class="filter-group" id="xSiteFilters">
+          <button class="chip active" data-site="">全部团体</button>
+          <button class="chip chip-sakura" data-site="sakurazaka46">樱坂46</button>
+          <button class="chip chip-hinata" data-site="hinatazaka46">日向坂46</button>
+          <button class="chip chip-nogi" data-site="nogizaka46">乃木坂46</button>
+          <button class="chip chip-bokuao" data-site="bokuao">仆青</button>
+          <button class="chip" data-site="other">其他</button>
+          <span style="width:1px;height:18px;background:var(--border);margin:0 2px;"></span>
+          <button class="chip active" data-stype="">全部来源</button>
+          <button class="chip" data-stype="account">@ 关联账号</button>
+          <button class="chip" data-stype="tag"># 关联标签</button>
+          <button class="chip" id="btnXHasMedia">🖼️ 含图</button>
+          <button class="chip" id="btnXDownloaded">已抓图</button>
+        </div>
+        <div class="toolbar-right">
+          <span class="stat-text" id="xActiveFilterWrap"></span>
+        </div>
+      </div>
+
+      <div class="x-sources-bar" id="xSourcesBar"></div>
+
+      <div class="blog-grid" id="xGrid"></div>
+      <div class="load-more-wrap">
+        <button class="ghost-btn hidden" id="btnLoadMoreX">加载更多（获取更早 10 条）</button>
+        <div class="load-more-hint hidden" id="hintLoadMoreX"></div>
+      </div>
+    </section>
+
+    <!-- TAB 4: Members & Custom Aliases -->
+    <section class="tab-panel" id="tab-members">
+      <div class="toolbar">
+        <div class="filter-group" id="memberSiteFilters">
+          <button class="chip active" data-site="">全部成员</button>
+          <button class="chip chip-sakura" data-site="sakurazaka46">樱坂46</button>
+          <button class="chip chip-hinata" data-site="hinatazaka46">日向坂46</button>
+          <button class="chip chip-nogi" data-site="nogizaka46">乃木坂46</button>
+          <button class="chip chip-bokuao" data-site="bokuao">仆青</button>
+          <button class="chip" data-site="other">其他</button>
+          <button class="chip" id="btnMemberStarred">★ 已关注</button>
+        </div>
+        <div class="toolbar-right">
+          <input type="search" id="memberFilterInput" class="mini-input" placeholder="筛选成员/简称..." />
+          <button class="ghost-btn" id="btnSyncMembers">同步官网名单</button>
+        </div>
+      </div>
+      <div class="member-grid" id="memberGrid"></div>
+    </section>
+
+    <!-- TAB 4.5: Dedicated Member Hub Page (All content related to one member) -->
+    <section class="tab-panel" id="tab-member-detail">
+      <div class="member-hub-topbar">
+        <button type="button" class="ghost-btn small" id="btnMemberHubBack">← 返回成员列表</button>
+        <div class="inline-actions">
+          <button type="button" class="ghost-btn small" id="btnMemberHubRefresh">🔄 刷新主页</button>
+        </div>
+      </div>
+
+      <div id="memberHubHero" class="card member-hub-hero"></div>
+
+      <div class="toolbar member-hub-tabs-bar">
+        <div class="filter-group" id="memberHubTabs">
+          <button class="chip active" data-sub="overview">全部概览</button>
+          <button class="chip" data-sub="photos">🖼️ 她的原图 <span class="mh-cnt" id="mhCntPhotos">0</span></button>
+          <button class="chip" data-sub="blogs">📝 博客 <span class="mh-cnt" id="mhCntBlogs">0</span></button>
+          <button class="chip" data-sub="ig">📷 Instagram <span class="mh-cnt" id="mhCntIg">0</span></button>
+          <button class="chip" data-sub="tiktok">🎬 TikTok <span class="mh-cnt" id="mhCntTiktok">0</span></button>
+          <button class="chip" data-sub="youtube">📺 YouTube <span class="mh-cnt" id="mhCntYoutube">0</span></button>
+        </div>
+      </div>
+
+      <div id="memberHubContent"></div>
+    </section>
+
+    <!-- TAB 4: Monitor, Notifications & Settings -->
+    <section class="tab-panel" id="tab-stats">
+      <div class="toolbar">
+        <div class="filter-group">
+          <strong style="font-size:16px;">📊 全站多维度数据统计</strong>
+          <span class="stat-text" id="statsUpdatedAt"></span>
+        </div>
+        <div class="toolbar-right">
+          <button type="button" class="ghost-btn small hidden" id="btnRefreshStats">🔄 刷新统计</button>
+        </div>
+      </div>
+      <div id="statsDashboardRoot"></div>
+    </section>
+
+    <section class="tab-panel" id="tab-settings">
+      <div class="card" style="margin-bottom:14px;">
+        <div class="card-head">
+          <h2>🔑 平台登录凭证状态总览</h2>
+          <button type="button" class="ghost-btn small" id="btnRefreshAuthOverview">🔄 刷新状态</button>
+        </div>
+        <div id="authOverviewGrid" class="stats-grid-3" style="margin-bottom:0;"></div>
+      </div>
+
+      <div class="settings-layout">
+        <!-- Left: Config Form -->
+        <div class="card">
+          <div class="card-head">
+            <h2>监控与抓取设置</h2>
+            <div class="inline-actions">
+              <button class="primary-btn small" id="btnToggleMonitor">开启监控</button>
+              <button class="ghost-btn small" id="btnTestNotify">发送测试通知</button>
+            </div>
+          </div>
+
+          <form id="settingsForm" class="settings-form">
+            <div class="form-row two-col">
+              <label>
+                <span>轮询间隔（秒，最低 15 秒）</span>
+                <input type="number" id="cfgInterval" min="15" max="3600" value="60" />
+              </label>
+              <label>
+                <span>自动抓图范围</span>
+                <select id="cfgAutoDl">
+                  <option value="all">全员更新自动抓图</option>
+                  <option value="starred_only">仅 ★ 关注成员自动抓图</option>
+                  <option value="none">仅通知，不自动下载</option>
+                </select>
+              </label>
+            </div>
+
+            <div class="form-row two-col">
+              <label>
+                <span>通知范围</span>
+                <select id="cfgNotifyMode">
+                  <option value="all">全员更新都通知</option>
+                  <option value="starred_only">仅 ★ 关注成员通知</option>
+                </select>
+              </label>
+              <label>
+                <span>本地存储目录结构</span>
+                <select id="cfgLayout">
+                  <option value="by_member">按 团体 / 成员 分类（推荐）</option>
+                  <option value="by_date">按 日期 分类</option>
+                </select>
+              </label>
+            </div>
+
+            <div class="form-row">
+              <label>
+                <span>图片保存根目录（支持相对路径如 downloads 或本机绝对路径）</span>
+                <input type="text" id="cfgDownloadDir" placeholder="downloads（留空默认保存在项目目录下 downloads）" />
+              </label>
+            </div>
+
+            <div class="form-row two-col">
+              <label class="checkbox-label">
+                <input type="checkbox" id="cfgStealthJitter" checked />
+                <span>温和低频轮询（±20% 随机抖动 + 错峰单任务）</span>
+              </label>
+              <label class="checkbox-label">
+                <input type="checkbox" id="cfgWinToast" checked />
+                <span>启用桌面弹窗通知（Windows）</span>
+              </label>
+              <label class="checkbox-label">
+                <input type="checkbox" id="cfgQuietHours" checked />
+                <span>🌙 夜间免打扰（22:00 ~ 次日 09:00 不发送弹窗与手机推送，仅静默抓取）</span>
+              </label>
+            </div>
+
+            <div class="form-row">
+              <label class="checkbox-label">
+                <input type="checkbox" id="cfgProxyEnabled" />
+                <span>启用代理（关闭后一切直连，填写的地址与白名单会保留）</span>
+              </label>
+            </div>
+            <div class="form-row">
+              <label>
+                <span>HTTP 代理地址（如 Clash 的 http://127.0.0.1:7897）</span>
+                <input type="text" id="cfgProxy" placeholder="留空表示直连" />
+              </label>
+            </div>
+            <div class="form-row">
+              <label>
+                <span>代理仅用于这些域名（逗号分隔，留空=全部走代理）</span>
+                <input type="text" id="cfgProxyHosts" placeholder="instagram.com, youtube.com, x.com" />
+              </label>
+            </div>
+            <div class="form-row">
+              <button type="button" class="ghost-btn small" id="btnTestProxy">🔍 测试代理连通性</button>
+              <div id="proxyTestResult" class="form-help" style="margin-top:8px;"></div>
+            </div>
+
+            <hr class="divider" />
+            <h3 class="sub-heading">iOS 手机推送 / Webhook 通知</h3>
+            <p class="form-help">推荐 iPhone 用户安装免费 App <b>Bark</b>，复制你的 Bark 推送地址填在下方，成员一发博客 iPhone 立刻亮屏推送！</p>
+
+            <div class="form-row two-col">
+              <label>
+                <span>推送渠道</span>
+                <select id="cfgWebhookType">
+                  <option value="none">不启用外部推送</option>
+                  <option value="bark">Bark（iOS 强烈推荐）</option>
+                  <option value="telegram">Telegram Bot</option>
+                  <option value="serverchan">Server酱（微信）</option>
+                  <option value="pushplus">PushPlus（微信）</option>
+                  <option value="discord">Discord Webhook</option>
+                  <option value="feishu">飞书机器人</option>
+                  <option value="dingtalk">钉钉机器人</option>
+                  <option value="wecom">企业微信机器人</option>
+                  <option value="custom">自定义 JSON Webhook</option>
+                </select>
+              </label>
+              <label id="wrapBarkUrl">
+                <span>Bark 推送地址</span>
+                <input type="url" id="cfgBarkUrl" placeholder="https://api.day.app/你的Key/" />
+              </label>
+            </div>
+
+            <div class="form-row" id="wrapWebhookUrl">
+              <label>
+                <span>Webhook URL</span>
+                <input type="url" id="cfgWebhookUrl" placeholder="https://..." />
+              </label>
+            </div>
+
+            <div class="form-row two-col hidden" id="wrapTelegram">
+              <label>
+                <span>Telegram Bot Token</span>
+                <input type="text" id="cfgTgToken" placeholder="123456:ABC..." />
+              </label>
+              <label>
+                <span>Telegram Chat ID</span>
+                <input type="text" id="cfgTgChat" placeholder="你的 chat_id" />
+              </label>
+            </div>
+
+            <div class="form-row hidden" id="wrapServerChan">
+              <label>
+                <span>Server酱 SendKey</span>
+                <input type="text" id="cfgScKey" placeholder="SCT..." />
+              </label>
+            </div>
+
+            <div class="form-row hidden" id="wrapPushPlus">
+              <label>
+                <span>PushPlus Token</span>
+                <input type="text" id="cfgPpToken" placeholder="你的 token" />
+              </label>
+            </div>
+
+            <hr class="divider" />
+            <h3 class="sub-heading">💾 本地磁盘缓存（默认 10 GB · 防过度请求官网）</h3>
+            <p class="form-help">自动缓存官网成员头像、博客封面与网页列表，复用本地副本并按单站点礼貌限速；超过上限时自动按最久未使用（LRU）清理，<b>绝不影响已下载的博客原图与 TikTok 视频</b>。</p>
+
+            <div class="form-row two-col">
+              <label class="checkbox-label" style="padding-top:6px;">
+                <input type="checkbox" id="cfgCacheEnabled" checked />
+                <span>启用本地磁盘缓存与防过度请求保护</span>
+              </label>
+              <label>
+                <span>最大缓存上限（GB，默认 10）</span>
+                <input type="number" id="cfgCacheMaxGb" min="0.5" max="200" step="0.5" value="10" />
+              </label>
+            </div>
+
+            <div class="form-row two-col">
+              <label>
+                <span>博客列表页缓存（秒，默认 45）</span>
+                <input type="number" id="cfgCacheListTtl" min="10" max="3600" value="45" />
+              </label>
+              <label>
+                <span>博客详情页缓存（小时，默认 168）</span>
+                <input type="number" id="cfgCacheDetailTtl" min="1" max="720" value="168" />
+              </label>
+            </div>
+
+            <div class="form-row two-col">
+              <label>
+                <span>官网头像/封面图片缓存（天，默认 30）</span>
+                <input type="number" id="cfgCacheImageTtl" min="1" max="365" value="30" />
+              </label>
+              <label>
+                <span>单站点请求最小间隔（毫秒，默认 250）</span>
+                <input type="number" id="cfgCacheMinInterval" min="0" max="5000" step="50" value="250" />
+              </label>
+            </div>
+
+            <hr class="divider" />
+            <h3 class="sub-heading">🌐 博客文字中文翻译（参考 46log 双语阅读）</h3>
+            <p class="form-help">内置坂道成员名与专属术语保护，译文永久缓存到本地数据库并自动保存 <code>post_zh.txt</code>；默认免费免 Key 即可使用，也可配置 DeepSeek / OpenAI 等大模型 API 提升润色质量。</p>
+
+            <div class="form-row two-col">
+              <label class="checkbox-label" style="padding-top:6px;">
+                <input type="checkbox" id="cfgTrEnabled" checked />
+                <span>启用博客中文翻译</span>
+              </label>
+              <label class="checkbox-label" style="padding-top:6px;">
+                <input type="checkbox" id="cfgTrAutoOpen" checked />
+                <span>打开博客详情时自动翻译为中文</span>
+              </label>
+            </div>
+
+            <div class="form-row two-col">
+              <label>
+                <span>翻译引擎</span>
+                <select id="cfgTrEngine">
+                  <option value="auto">智能优先（填 Key 用大模型，否则免 Key 翻译）</option>
+                  <option value="google">Google 翻译（免费免 Key，内置成员名保护）</option>
+                  <option value="openai">自定义 OpenAI 兼容大模型 API（精翻）</option>
+                </select>
+              </label>
+              <label>
+                <span>默认阅读显示模式</span>
+                <select id="cfgTrViewMode">
+                  <option value="bilingual">双语对照（中文 + 日文原文）</option>
+                  <option value="zh">仅显示中文译文</option>
+                  <option value="ja">仅显示日文原文</option>
+                </select>
+              </label>
+            </div>
+
+            <div class="form-row">
+              <label class="checkbox-label" style="padding-top:2px;">
+                <input type="checkbox" id="cfgTrAutoNew" />
+                <span>自动抓图/监控到新博客时，后台自动翻译并写入 post_zh.txt</span>
+              </label>
+            </div>
+
+            <div id="wrapOpenAiTr" class="hidden">
+              <div class="form-row two-col">
+                <label>
+                  <span>API Base URL（兼容 DeepSeek / OpenAI / Ollama）</span>
+                  <input type="url" id="cfgTrBaseUrl" placeholder="https://api.openai.com/v1" />
+                </label>
+                <label>
+                  <span>模型名称</span>
+                  <input type="text" id="cfgTrModel" placeholder="gpt-4o-mini / deepseek-chat" />
+                </label>
+              </div>
+              <div class="form-row" style="margin-top:10px;">
+                <label>
+                  <span>API Key</span>
+                  <input type="password" id="cfgTrApiKey" placeholder="sk-..." autocomplete="off" />
+                </label>
+              </div>
+            </div>
+
+            <hr class="divider" />
+            <h3 class="sub-heading">📡 Instagram · TikTok · YouTube 后台自动更新（低频礼貌模式）</h3>
+            <p class="form-help">采用分批轮询 + 随机抖动 + 错峰调度，每次只低频检查一个平台，避免短时间爆发请求触发上游限流。</p>
+            <div class="form-row two-col">
+              <label class="checkbox-label" style="padding-top:6px;">
+                <input type="checkbox" id="cfgIgMonitorEnabled" checked />
+                <span>启用成员 Instagram 定时监控</span>
+              </label>
+              <label>
+                <span>IG 监控范围</span>
+                <select id="cfgIgMonitorScope">
+                  <option value="starred_only">仅 ★ 关注成员（推荐）</option>
+                  <option value="all">全部已登记 IG 成员（分批轮询）</option>
+                </select>
+              </label>
+            </div>
+            <div class="form-row two-col">
+              <label>
+                <span>IG 检查间隔（分钟，建议 30+）</span>
+                <input type="number" id="cfgIgIntervalMin" min="10" max="720" value="30" />
+              </label>
+              <label>
+                <span>IG 每轮最多检查人数（默认 4）</span>
+                <input type="number" id="cfgIgBatchSize" min="1" max="15" value="4" />
+              </label>
+            </div>
+            <div class="form-row two-col" style="margin-top:6px;">
+              <label class="checkbox-label" style="padding-top:4px;">
+                <input type="checkbox" id="cfgIgStoriesEnabled" checked />
+                <span>同步抓取 24 小时 IG 快拍 (Stories)</span>
+              </label>
+              <label class="checkbox-label" style="padding-top:4px;">
+                <input type="checkbox" id="cfgIgAutoDownloadStories" checked />
+                <span>发现新快拍自动保存原图/原视频防过期</span>
+              </label>
+            </div>
+
+            <div class="form-row two-col" style="margin-top:8px;">
+              <label class="checkbox-label" style="padding-top:6px;">
+                <input type="checkbox" id="cfgTkMonitorEnabled" checked />
+                <span>启用官方 TikTok 定时监控</span>
+              </label>
+              <label>
+                <span>TikTok 检查间隔（分钟，建议 30+）</span>
+                <input type="number" id="cfgTkIntervalMin" min="10" max="720" value="30" />
+              </label>
+            </div>
+            <div class="form-row two-col">
+              <label>
+                <span>TikTok 新视频自动下载 HD</span>
+                <select id="cfgTkAutoDl">
+                  <option value="none">仅收录与通知（省流量，推荐）</option>
+                  <option value="starred_only">仅 ★ 关注成员自动下 HD</option>
+                  <option value="all">全部新视频自动下 HD</option>
+                </select>
+              </label>
+              <label>
+                <span>YouTube 检查间隔（分钟，建议 45+）</span>
+                <input type="number" id="cfgYtIntervalMin" min="15" max="720" value="45" />
+              </label>
+            </div>
+            <div class="form-row">
+              <label class="checkbox-label" style="padding-top:2px;">
+                <input type="checkbox" id="cfgYtMonitorEnabled" checked />
+                <span>启用官方 YouTube 频道定时监控（仅浏览与提醒）</span>
+              </label>
+            </div>
+            <div class="form-row" style="margin-top:6px;">
+              <label class="checkbox-label" style="padding-top:2px;">
+                <input type="checkbox" id="cfgTabRefreshEnabled" checked />
+                <span>点击进入各类型页面时后台自动检查更新（内置防抖 + 冷却防连点保护；「X 第三方」仅进入或手动时抓取，不做后台轮询）</span>
+              </label>
+            </div>
+            <div class="inline-actions" style="margin-top:6px;flex-wrap:wrap;">
+              <button type="button" class="ghost-btn small" id="btnIgCheckNow">📷 立即查 IG</button>
+              <button type="button" class="ghost-btn small" id="btnTkCheckNow">🎬 立即查 TikTok</button>
+              <button type="button" class="ghost-btn small" id="btnYtCheckNow">📺 立即查 YouTube</button>
+            </div>
+
+            <div class="form-actions">
+              <button type="submit" class="primary-btn">保存设置</button>
+              <button type="button" class="ghost-btn" id="btnBrowserNotifyPerm">开启浏览器桌面通知</button>
+            </div>
+          </form>
+        </div>
+
+        <!-- Right: Local Cache Dashboard, Notification History & iOS Shortcuts -->
+        <div class="side-stack">
+          <div class="card">
+            <div class="card-head">
+              <h2>💾 本地缓存状态（上限 10 GB）</h2>
+              <button class="ghost-btn small" id="btnRefreshCache">刷新</button>
+            </div>
+            <div class="cache-bar-wrap">
+              <div class="cache-bar-meta">
+                <span id="cacheUsageText">读取中...</span>
+                <span id="cachePercentText">0%</span>
+              </div>
+              <div class="cache-bar">
+                <div class="cache-bar-fill" id="cacheBarFill" style="width:0%"></div>
+              </div>
+            </div>
+            <div class="cache-kpi-grid">
+              <div class="cache-kpi">
+                <span class="cache-kpi-val" id="cacheHitRate">0%</span>
+                <span class="cache-kpi-lbl">缓存命中率</span>
+              </div>
+              <div class="cache-kpi">
+                <span class="cache-kpi-val" id="cacheSavedReq">0</span>
+                <span class="cache-kpi-lbl">已节省官网请求</span>
+              </div>
+              <div class="cache-kpi">
+                <span class="cache-kpi-val" id="cacheSavedBytes">0 B</span>
+                <span class="cache-kpi-lbl">累计节省流量</span>
+              </div>
+              <div class="cache-kpi">
+                <span class="cache-kpi-val" id="cacheEntries">0</span>
+                <span class="cache-kpi-lbl">缓存条目数</span>
+              </div>
+            </div>
+            <div class="cache-cats" id="cacheCatsText"></div>
+            <div class="inline-actions" style="margin-top:12px;flex-wrap:wrap;">
+              <button type="button" class="ghost-btn small" id="btnPruneCache">🧹 清理过期缓存</button>
+              <button type="button" class="ghost-btn small" id="btnClearCache">🗑️ 清空全部缓存</button>
+            </div>
+            <p class="form-help" style="margin-top:8px;">缓存存放在独立目录，清理不会影响已下载保存的博客原图与 TikTok HD 视频。</p>
+          </div>
+
+          <div class="card">
+            <div class="card-head">
+              <h2>最近更新通知记录</h2>
+              <button class="ghost-btn small" id="btnRefreshNotifs">刷新</button>
+            </div>
+            <div id="notifList" class="notif-list"></div>
+          </div>
+
+          <div class="card">
+            <div class="card-head">
+              <h2>iOS 快捷指令（Shortcuts）一键接口</h2>
+            </div>
+            <p class="form-help">在 iPhone「快捷指令」中请求下方地址，输入成员简称即可直接获取 JSON 图片列表或 ZIP 压缩包：</p>
+            <div class="code-box" id="shortcutApiBox"></div>
+            <button class="ghost-btn small" id="btnCopyShortcutApi" style="margin-top:8px;">复制接口地址</button>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <!-- Mobile iOS Bottom Tab Bar -->
+  <nav class="mobile-tabbar" aria-label="底部导航">
+    <button class="mtab active" data-tab="feed">
+      <span class="mtab-ico">⚡</span>
+      <span>博客</span>
+    </button>
+    <button class="mtab" data-tab="instagram">
+      <span class="mtab-ico">📷</span>
+      <span>IG</span>
+    </button>
+    <button class="mtab" data-tab="hinata-msg">
+      <span class="mtab-ico">💬</span>
+      <span>MSG</span>
+    </button>
+    <button class="mtab" data-tab="gallery">
+      <span class="mtab-ico">🖼️</span>
+      <span>画廊</span>
+    </button>
+    <button class="mtab" data-tab="tiktok">
+      <span class="mtab-ico">🎬</span>
+      <span>TT</span>
+    </button>
+    <button class="mtab" data-tab="youtube">
+      <span class="mtab-ico">📺</span>
+      <span>YT</span>
+    </button>
+    <button class="mtab" data-tab="x">
+      <span class="mtab-ico">𝕏</span>
+      <span>X</span>
+    </button>
+    <button class="mtab" data-tab="members">
+      <span class="mtab-ico">⭐</span>
+      <span>成员</span>
+    </button>
+    <button class="mtab" data-tab="stats">
+      <span class="mtab-ico">📊</span>
+      <span>统计</span>
+    </button>
+    <button class="mtab" data-tab="settings">
+      <span class="mtab-ico">🔔</span>
+      <span>设置</span>
+    </button>
+  </nav>
+
+  <!-- Modal: Inline TikTok HD Video Player (PC + iOS Safari Range Streaming) -->
+  <div class="modal-backdrop hidden" id="videoModal">
+    <div class="modal-card modal-video">
+      <div class="modal-head">
+        <div>
+          <h3 id="videoModalTitle">HD 原视频播放</h3>
+          <div id="videoModalMeta" class="modal-sub"></div>
+        </div>
+        <button class="modal-close" id="btnCloseVideoModal">✕</button>
+      </div>
+      <div class="modal-body video-modal-body">
+        <video id="hdVideoPlayer" controls playsinline webkit-playsinline preload="metadata"></video>
+        <div class="result-actions" id="videoModalActions" style="margin-top:12px;"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal: Inline YouTube Video Preview & Original Link -->
+  <div class="modal-backdrop hidden" id="ytModal">
+    <div class="modal-card modal-wide">
+      <div class="modal-head">
+        <div>
+          <h3 id="ytModalTitle">YouTube 视频</h3>
+          <div id="ytModalMeta" class="modal-sub"></div>
+        </div>
+        <button class="modal-close" id="btnCloseYtModal">✕</button>
+      </div>
+      <div class="modal-body">
+        <div class="yt-embed-wrap">
+          <iframe
+            id="ytEmbedFrame"
+            title="YouTube video player"
+            frameborder="0"
+            allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
+            allowfullscreen
+          ></iframe>
+        </div>
+        <div class="result-actions" id="ytModalActions" style="margin-top:12px;"></div>
+        <p class="form-help" style="margin-top:6px;">💡 提示：如网络环境无法直接加载内嵌播放器，可点上方「📺 在 YouTube 打开原页」跳转观看（当前按要求仅提供浏览，暂不提供下载）。</p>
+        <div class="yt-desc-box hidden" id="ytModalDesc"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal: Phone QR Access -->
+  <div class="modal-backdrop hidden" id="phoneModal">
+    <div class="modal-card">
+      <div class="modal-head">
+        <h3>📱 iOS / 手机端扫码即用</h3>
+        <button class="modal-close" data-close="phoneModal">✕</button>
+      </div>
+      <div class="modal-body phone-modal-body">
+        <div id="qrBox" class="qr-box"></div>
+        <div class="url-copy-row">
+          <input type="text" id="lanUrlInput" readonly />
+          <button class="primary-btn small" id="btnCopyLanUrl">复制</button>
+        </div>
+        <ol class="phone-tips">
+          <li>确保 iPhone 与本机 PC 连接在<b>同一个 Wi-Fi</b> 局域网。</li>
+          <li>用 iPhone 相机扫码，在 Safari 打开后点底部「分享 → <b>添加到主屏幕</b>」，即可像原生 App 一样全屏使用。</li>
+          <li>如手机访问超时，双击工具目录下的 <code>open_firewall_port.bat</code> 放行端口即可。</li>
+          <li>点击图片可全屏浏览，长按直接存入 iPhone 相册，或点「打包 ZIP」整篇保存。</li>
+        </ol>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal: Post Detail & Images -->
+  <div class="modal-backdrop hidden" id="postModal">
+    <div class="modal-card modal-wide">
+      <div class="modal-head">
+        <div>
+          <h3 id="postModalTitle">博客详情</h3>
+          <div id="postModalMeta" class="modal-sub"></div>
+        </div>
+        <button class="modal-close" data-close="postModal">✕</button>
+      </div>
+      <div class="modal-body" id="postModalBody"></div>
+    </div>
+  </div>
+
+  <!-- Modal: Edit Custom Aliases -->
+  <div class="modal-backdrop hidden" id="aliasModal">
+    <div class="modal-card">
+      <div class="modal-head">
+        <h3 id="aliasModalTitle">编辑自定义简称</h3>
+        <button class="modal-close" data-close="aliasModal">✕</button>
+      </div>
+      <div class="modal-body">
+        <p class="form-help" id="aliasBuiltinHint"></p>
+        <label class="form-stack">
+          <span>你的自定义简称/外号（多个用逗号分隔）</span>
+          <input type="text" id="aliasInput" placeholder="例如：小月亮, 宝宝, 我的推" />
+        </label>
+        <label class="form-stack" style="margin-top:12px;">
+          <span>个人 Instagram 用户名（可选，留空自动使用官网登记账号）</span>
+          <input type="text" id="igHandleInput" placeholder="例如：miku_osushi（不带 @ 也可以）" />
+        </label>
+        <div class="form-actions" style="margin-top:16px;">
+          <button class="primary-btn" id="btnSaveAliases">保存设置</button>
+          <button class="ghost-btn" data-close="aliasModal">取消</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Full-Screen Lightbox (PC Arrow Keys + Long-Image Scroll/Zoom + iOS Touch Swipe) -->
+  <div class="lightbox hidden" id="lightbox">
+    <div class="lightbox-top">
+      <div class="lb-top-left">
+        <span id="lbCounter">1 / 1</span>
+        <span id="lbDimBadge" class="lb-dim-badge hidden"></span>
+      </div>
+      <span id="lbCaption" class="lb-caption"></span>
+      <button class="lb-btn" id="lbClose" title="关闭 (Esc)">✕</button>
+    </div>
+    <button class="lb-nav lb-prev" id="lbPrev" title="上一张 (←)">‹</button>
+    <button class="lb-nav lb-next" id="lbNext" title="下一张 (→)">›</button>
+    <div class="lightbox-stage lb-mode-fit" id="lbStage">
+      <div class="lb-spinner hidden" id="lbSpinner" aria-hidden="true"></div>
+      <img id="lbImg" alt="原图预览" draggable="false" />
+    </div>
+    <div class="lb-thumbs hidden" id="lbThumbs" aria-label="缩略图导航"></div>
+    <div class="lightbox-bottom">
+      <button class="lb-action" id="lbZoomBtn" title="切换显示模式（点击图片或按空格/Z切换）">🔍 适应窗口</button>
+      <button class="lb-action" id="lbCopyBtn" title="复制当前原图到剪贴板">📋 复制</button>
+      <button class="lb-action" id="lbShareBtn">📱 存相册 / 分享</button>
+      <a class="lb-action" id="lbDownloadLink" download>⬇️ 下载原图</a>
+      <button class="lb-action hidden" id="lbLocateBtn">📂 定位文件</button>
+      <button class="lb-action hidden" id="lbPostBtn">📖 看原文/译文</button>
+      <a class="lb-action" id="lbOrigLink" target="_blank" rel="noopener">🔗 官网原图</a>
+    </div>
+  </div>
+
+  <!-- Floating Back-to-Top Button -->
+  <button id="btnBackTop" class="back-top-btn hidden" title="回到顶部" aria-label="回到顶部">↑</button>
+
+  <!-- Toast Container -->
+  <div id="toastStack" class="toast-stack"></div>
+
+  <script src="/app.js" defer></script>
+</body>
+</html>
