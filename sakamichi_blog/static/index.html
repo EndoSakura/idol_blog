@@ -39,6 +39,7 @@
         <button class="nav-pill" data-tab="youtube" title="YouTube">YouTube</button>
         <button class="nav-pill" data-tab="x" title="X 第三方">X</button>
         <button class="nav-pill" data-tab="members" title="成员 & 简称">成员</button>
+        <button class="nav-pill" data-tab="schedule" title="四团 Live 与活动日程">日程</button>
         <button class="nav-pill" data-tab="stats" title="全站数据统计">统计</button>
         <button class="nav-pill" data-tab="settings" title="通知 & 设置">设置</button>
       </nav>
@@ -143,6 +144,10 @@
           <input id="hmQueryInput" type="search" class="mini-input" placeholder="🔍 搜索消息内容..." />
         </div>
         <div class="toolbar-right">
+          <div class="tr-seg" id="hmViewSwitch" style="margin-right:2px;">
+            <button type="button" class="tr-seg-btn active" data-view="chat">💬 气泡</button>
+            <button type="button" class="tr-seg-btn" data-view="gallery">🖼️ 宫格</button>
+          </div>
           <span class="stat-text" id="hmAuthStatusBadge" title="登录状态">⚪ 未登录</span>
           <button type="button" class="ghost-btn small" id="btnHmLogin" title="登录或更新日向坂 Message 凭证">🔑 凭证</button>
           <button class="ghost-btn small hidden" id="btnHmSync">🔄 同步最新</button>
@@ -201,7 +206,7 @@
       <div class="toolbar toolbar-stacked">
         <div class="toolbar-row">
           <div class="filter-group" id="igSiteFilters">
-            <button class="chip active" data-site="">全部</button>
+            <button class="chip active" data-site="">全部团体</button>
             <button class="chip chip-sakura" data-site="sakurazaka46">樱坂46</button>
             <button class="chip chip-hinata" data-site="hinatazaka46">日向坂46</button>
             <button class="chip chip-nogi" data-site="nogizaka46">乃木坂46</button>
@@ -500,6 +505,15 @@
           <button class="chip" id="btnMemberStarred">★ 已关注</button>
         </div>
         <div class="toolbar-right">
+          <select id="memberSortSelect" class="count-select" title="成员排序方式">
+            <option value="generation" selected>按团体与期别</option>
+            <option value="height_desc">身高：高 → 矮</option>
+            <option value="height_asc">身高：矮 → 高</option>
+            <option value="age_asc">年龄：小 → 大</option>
+            <option value="age_desc">年龄：大 → 小</option>
+            <option value="birthday_soon">近期生日优先</option>
+            <option value="blood">按血型分组</option>
+          </select>
           <input type="search" id="memberFilterInput" class="mini-input" placeholder="筛选成员/简称..." />
           <button class="ghost-btn" id="btnSyncMembers">同步官网名单</button>
         </div>
@@ -530,6 +544,34 @@
       </div>
 
       <div id="memberHubContent"></div>
+    </section>
+
+    <!-- TAB: Official Live & Event Schedule -->
+    <section class="tab-panel" id="tab-schedule">
+      <div class="toolbar">
+        <div class="filter-group" id="schedSiteFilters">
+          <button class="chip active" data-site="">全部团体</button>
+          <button class="chip chip-sakura" data-site="sakurazaka46">樱坂46</button>
+          <button class="chip chip-hinata" data-site="hinatazaka46">日向坂46</button>
+          <button class="chip chip-nogi" data-site="nogizaka46">乃木坂46</button>
+          <button class="chip chip-bokuao" data-site="bokuao">仆青</button>
+        </div>
+        <div class="filter-group" id="schedCatFilters">
+          <button class="chip active" data-cat="PRIMARY">🎤 主要 (LIVE/活动)</button>
+          <button class="chip" data-cat="LIVE">仅 LIVE</button>
+          <button class="chip" data-cat="EVENT">仅见面会</button>
+          <button class="chip" data-cat="ALL">📺 全部（含通告）</button>
+        </div>
+        <div class="toolbar-right">
+          <button type="button" class="primary-btn small" id="btnSyncSchedule">🔄 同步官网日程</button>
+        </div>
+      </div>
+
+      <div id="schedSummaryBar" class="stat-text" style="margin-bottom:10px;"></div>
+      <div id="schedHeroWrap" class="sched-hero-grid"></div>
+      <div class="card sched-fc-card">
+        <div id="schedCalendarRoot"></div>
+      </div>
     </section>
 
     <!-- TAB 4: Monitor, Notifications & Settings -->
@@ -981,6 +1023,10 @@
     <button class="mtab" data-tab="members">
       <span class="mtab-ico">⭐</span>
       <span>成员</span>
+    </button>
+    <button class="mtab" data-tab="schedule">
+      <span class="mtab-ico">📅</span>
+      <span>日程</span>
     </button>
     <button class="mtab" data-tab="stats">
       <span class="mtab-ico">📊</span>

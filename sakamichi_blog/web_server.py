@@ -303,7 +303,7 @@ class BlogRequestHandler(BaseHTTPRequestHandler):
 
         cc = (
             "public, max-age=604800"
-            if target.name == "echarts.min.js" or target.suffix in (".png", ".svg", ".ico", ".woff2")
+            if target.name in ("echarts.min.js", "fullcalendar.min.js") or target.suffix in (".png", ".svg", ".ico", ".woff2")
             else "no-cache"
         )
         inm = (self.headers.get("If-None-Match") or "").strip()
@@ -733,6 +733,20 @@ class BlogRequestHandler(BaseHTTPRequestHandler):
             # ---- Hinatazaka Message GET Endpoints ----
             if path == "/api/stats/dashboard":
                 self._send_json(self.service.get_analytics_dashboard())
+                return
+
+            if path == "/api/risk-stats":
+                self._send_json(self.service.storage.get_risk_stats())
+                return
+
+            if path == "/api/live-events":
+                res = self.service.list_live_events(
+                    site_id=q1("site_id") or None,
+                    category=q1("category") or None,
+                    include_past=q1("include_past") in ("1", "true", "yes"),
+                    month=q1("month"),
+                )
+                self._send_json(res)
                 return
 
             if path == "/api/hinata-msg/status":
@@ -1250,6 +1264,15 @@ class BlogRequestHandler(BaseHTTPRequestHandler):
             return
 
         try:
+            if path == "/api/risk-stats/reset":
+                self._send_json({"ok": True, "risk_control": self.service.storage.reset_risk_stats()})
+                return
+
+            if path == "/api/live-events/sync":
+                res = self.service.sync_live_events(site_id=body.get("site_id") or None)
+                self._send_json(res, status=200 if res.get("ok") else 502)
+                return
+
             if path == "/api/members/sync":
                 mems = self.service.sync_members(
                     site_id=body.get("site_id") or None,

@@ -73,6 +73,12 @@ class HinataMsgClient:
         return p
 
     @property
+    def thumbs_dir(self) -> Path:
+        p = self.media_dir / "thumbs"
+        p.mkdir(parents=True, exist_ok=True)
+        return p
+
+    @property
     def videos_dir(self) -> Path:
         p = self.media_dir / "videos"
         p.mkdir(parents=True, exist_ok=True)
@@ -145,6 +151,12 @@ class HinataMsgClient:
         if auth:
             auth["expired"] = True
             self.save_auth(auth)
+        cb = getattr(self, "_risk_cb", None)
+        if cb:
+            try:
+                cb("hinata_msg", "auth_expired", "日向坂 MSG 登录凭证已失效（HTTP 401/403）")
+            except Exception:
+                pass
 
     def _capture_auth_from_browser(self, *, headless: bool, timeout_seconds: int) -> dict[str, Any]:
         """Launch persistent Edge/Chrome context to capture fresh Firebase Bearer headers."""
@@ -283,7 +295,7 @@ class HinataMsgClient:
         if updated_from:
             params["updated_from"] = updated_from
         if updated_to:
-            params["updated_to"] = updated_to
+            params["created_to"] = updated_to
 
         url = f"{API_BASE}/groups/{group_id}/timeline"
         resp = requests.get(url, headers=headers, params=params, timeout=25)
@@ -335,8 +347,11 @@ class HinataMsgClient:
                 name = f"{msg_id}_{'thumb' if is_thumb else 'file'}.bin"
             if is_thumb and not name.startswith("thumb_"):
                 name = f"thumb_{name}"
-            is_video = msg_type == "video" or Path(name).suffix.lower() in (".mp4", ".mov", ".m4v", ".webm")
-            target_dir = self.videos_dir if is_video else self.images_dir
+            if is_thumb:
+                target_dir = self.thumbs_dir
+            else:
+                is_video = msg_type == "video" or Path(name).suffix.lower() in (".mp4", ".mov", ".m4v", ".webm")
+                target_dir = self.videos_dir if is_video else self.images_dir
             dest = target_dir / name
             if dest.exists() and dest.stat().st_size > 0:
                 return str(dest)

@@ -372,6 +372,25 @@ class Storage:
                     updated_at TEXT DEFAULT ''
                 );
 
+                CREATE TABLE IF NOT EXISTS live_events (
+                    event_id TEXT PRIMARY KEY,
+                    site_id TEXT NOT NULL,
+                    title TEXT NOT NULL,
+                    event_date TEXT NOT NULL,
+                    weekday TEXT DEFAULT '',
+                    open_time TEXT DEFAULT '',
+                    start_time TEXT DEFAULT '',
+                    venue TEXT DEFAULT '',
+                    area TEXT DEFAULT '',
+                    category TEXT DEFAULT 'LIVE',
+                    url TEXT DEFAULT '',
+                    image_url TEXT DEFAULT '',
+                    updated_at TEXT DEFAULT ''
+                );
+
+                CREATE INDEX IF NOT EXISTS idx_live_events_date
+                    ON live_events (event_date ASC, site_id);
+
                 CREATE INDEX IF NOT EXISTS idx_images_dl
                     ON images (downloaded, site_id, post_id, idx);
                 CREATE INDEX IF NOT EXISTS idx_ig_images_dl
@@ -405,6 +424,15 @@ class Storage:
             }
             if "instagram_handle" not in member_cols:
                 self._conn.execute("ALTER TABLE members ADD COLUMN instagram_handle TEXT DEFAULT ''")
+            for col_name, col_def in (
+                ("birthday", "TEXT DEFAULT ''"),
+                ("height_cm", "REAL DEFAULT 0"),
+                ("blood_type", "TEXT DEFAULT ''"),
+                ("birthplace", "TEXT DEFAULT ''"),
+                ("constellation", "TEXT DEFAULT ''"),
+            ):
+                if col_name not in member_cols:
+                    self._conn.execute(f"ALTER TABLE members ADD COLUMN {col_name} {col_def}")
 
             hm_cols = {
                 r["name"]
@@ -471,6 +499,179 @@ class Storage:
             )
             self._conn.commit()
 
+    def _load_risk_stats_unlocked(self) -> dict[str, Any]:
+        row = self._conn.execute("SELECT value FROM meta_state WHERE key='risk_stats_json'").fetchone()
+        base: dict[str, Any] = {
+            "total": 0,
+            "by_date": {},
+            "by_platform": {},
+            "by_kind": {},
+            "last_at": "",
+            "last_platform": "",
+            "last_kind": "",
+            "last_reason": "",
+            "recent": [],
+        }
+        if not row or not row["value"]:
+            return base
+        try:
+            loaded = json.loads(row["value"])
+            if isinstance(loaded, dict):
+                base.update(loaded)
+        except Exception:
+            pass
+        return base
+
+    def record_risk_event(self, platform: str, kind: str, detail: str = "") -> None:
+        now = self._now()
+        today = now[:10]
+        plat = (platform or "unknown").strip().lower()
+        knd = (kind or "blocked").strip().lower()
+        msg = (detail or "").strip()[:200]
+        with self._lock:
+            stats = self._load_risk_stats_unlocked()
+            stats["total"] = int(stats.get("total") or 0) + 1
+            by_date = dict(stats.get("by_date") or {})
+            by_date[today] = int(by_date.get(today) or 0) + 1
+            if len(by_date) > 30:
+                for old_k in sorted(by_date.keys())[:-30]:
+                    by_date.pop(old_k, None)
+            stats["by_date"] = by_date
+
+            by_plat = dict(stats.get("by_platform") or {})
+            by_plat[plat] = int(by_plat.get(plat) or 0) + 1
+            stats["by_platform"] = by_plat
+
+            by_kind = dict(stats.get("by_kind") or {})
+            by_kind[knd] = int(by_kind.get(knd) or 0) + 1
+            stats["by_kind"] = by_kind
+
+            stats["last_at"] = now
+            stats["last_platform"] = plat
+            stats["last_kind"] = knd
+            stats["last_reason"] = msg
+
+            recent = list(stats.get("recent") or [])
+            recent.insert(0, {"at": now, "platform": plat, "kind": knd, "detail": msg})
+            stats["recent"] = recent[:20]
+
+            self._conn.execute(
+                "INSERT INTO meta_state(key, value) VALUES('risk_stats_json', ?) "
+                "ON CONFLICT(key) DO UPDATE SET value=excluded.value",
+                (json.dumps(stats, ensure_ascii=False),),
+            )
+            self._conn.commit()
+
+    def get_risk_stats(self) -> dict[str, Any]:
+        today = self._now()[:10]
+        with self._lock:
+            stats = self._load_risk_stats_unlocked()
+        by_date = stats.get("by_date") or {}
+        return {
+            "total": int(stats.get("total") or 0),
+            "today": int(by_date.get(today) or 0),
+            "today_date": today,
+            "by_platform": dict(stats.get("by_platform") or {}),
+            "by_kind": dict(stats.get("by_kind") or {}),
+            "last_at": str(stats.get("last_at") or ""),
+            "last_platform": str(stats.get("last_platform") or ""),
+            "last_kind": str(stats.get("last_kind") or ""),
+            "last_reason": str(stats.get("last_reason") or ""),
+            "recent": list(stats.get("recent") or []),
+        }
+
+    def reset_risk_stats(self) -> dict[str, Any]:
+        with self._lock:
+            self._conn.execute("DELETE FROM meta_state WHERE key='risk_stats_json'")
+            self._conn.commit()
+        return self.get_risk_stats()
+
+    # ---- Live & Event Schedule ----
+    def replace_live_events(self, events: list[Any], site_id: str | None = None) -> int:
+        now = self._now()
+        with self._lock:
+            if site_id:
+                self._conn.execute("DELETE FROM live_events WHERE site_id=?", (site_id,))
+            else:
+                # Only clear sites that actually produced events in this sync
+                synced_sites = {str(getattr(e, "site_id", "") or e.get("site_id", "")) for e in events}
+                for sid in synced_sites:
+                    if sid:
+                        self._conn.execute("DELETE FROM live_events WHERE site_id=?", (sid,))
+            for ev in events:
+                d = ev.to_dict() if hasattr(ev, "to_dict") else dict(ev)
+                self._conn.execute(
+                    """
+                    INSERT INTO live_events(
+                        event_id, site_id, title, event_date, weekday,
+                        open_time, start_time, venue, area, category, url, image_url, updated_at
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    ON CONFLICT(event_id) DO UPDATE SET
+                        title=excluded.title,
+                        event_date=excluded.event_date,
+                        weekday=excluded.weekday,
+                        open_time=excluded.open_time,
+                        start_time=excluded.start_time,
+                        venue=excluded.venue,
+                        area=excluded.area,
+                        category=excluded.category,
+                        url=excluded.url,
+                        image_url=excluded.image_url,
+                        updated_at=excluded.updated_at
+                    """,
+                    (
+                        d["event_id"],
+                        d["site_id"],
+                        d["title"],
+                        d["event_date"],
+                        d.get("weekday", ""),
+                        d.get("open_time", ""),
+                        d.get("start_time", ""),
+                        d.get("venue", ""),
+                        d.get("area", ""),
+                        d.get("category", "LIVE"),
+                        d.get("url", ""),
+                        d.get("image_url", ""),
+                        now,
+                    ),
+                )
+            self._conn.commit()
+        return len(events)
+
+    def list_live_events(
+        self,
+        *,
+        site_id: str | None = None,
+        category: str | None = None,
+        from_date: str = "",
+        month: str = "",
+        limit: int = 500,
+    ) -> list[dict[str, Any]]:
+        clauses: list[str] = []
+        params: list[Any] = []
+        if site_id:
+            clauses.append("site_id=?")
+            params.append(site_id)
+        if category:
+            clauses.append("category=?")
+            params.append(category.upper())
+        if from_date:
+            clauses.append("event_date>=?")
+            params.append(from_date)
+        if month:
+            clauses.append("event_date LIKE ?")
+            params.append(f"{month}%")
+        where = f"WHERE {' AND '.join(clauses)}" if clauses else ""
+        sql = (
+            f"SELECT * FROM live_events {where} "
+            "ORDER BY event_date ASC, CASE WHEN start_time='' THEN '99:99' ELSE start_time END ASC, site_id ASC "
+            "LIMIT ?"
+        )
+        params.append(max(1, min(int(limit), 2000)))
+        with self._lock:
+            rows = self._conn.execute(sql, params).fetchall()
+            return [dict(r) for r in rows]
+
     # ---- Members ----
     def upsert_members(self, members: list[MemberInfo], mark_missing_inactive: bool = False) -> None:
         now = self._now()
@@ -489,8 +690,9 @@ class Storage:
                     """
                     INSERT INTO members(
                         site_id, member_id, name_ja, name_zh, avatar_url,
-                        latest_update_hint, latest_title_hint, blog_url, instagram_handle, is_active, updated_at
-                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                        latest_update_hint, latest_title_hint, blog_url, instagram_handle, is_active, updated_at,
+                        birthday, height_cm, blood_type, birthplace, constellation
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                     ON CONFLICT(site_id, member_id) DO UPDATE SET
                         name_ja=excluded.name_ja,
                         name_zh=CASE WHEN excluded.name_zh != '' THEN excluded.name_zh ELSE members.name_zh END,
@@ -500,7 +702,12 @@ class Storage:
                         blog_url=CASE WHEN excluded.blog_url != '' THEN excluded.blog_url ELSE members.blog_url END,
                         instagram_handle=CASE WHEN excluded.instagram_handle != '' THEN excluded.instagram_handle ELSE members.instagram_handle END,
                         is_active=excluded.is_active,
-                        updated_at=excluded.updated_at
+                        updated_at=excluded.updated_at,
+                        birthday=CASE WHEN excluded.birthday != '' THEN excluded.birthday ELSE members.birthday END,
+                        height_cm=CASE WHEN excluded.height_cm > 0 THEN excluded.height_cm ELSE members.height_cm END,
+                        blood_type=CASE WHEN excluded.blood_type != '' THEN excluded.blood_type ELSE members.blood_type END,
+                        birthplace=CASE WHEN excluded.birthplace != '' THEN excluded.birthplace ELSE members.birthplace END,
+                        constellation=CASE WHEN excluded.constellation != '' THEN excluded.constellation ELSE members.constellation END
                     """,
                     (
                         m.site_id,
@@ -514,10 +721,47 @@ class Storage:
                         m.instagram_handle,
                         1 if m.is_active else 0,
                         now,
+                        m.birthday,
+                        float(m.height_cm or 0.0),
+                        m.blood_type,
+                        m.birthplace,
+                        m.constellation,
                     ),
                 )
             self._conn.commit()
             self._invalidate_stats()
+
+    def update_member_profiles(self, profile_map: dict[tuple[str, str], dict[str, Any]]) -> int:
+        """Persist official profile metadata (birthday, height_cm, blood_type, birthplace, constellation)."""
+        if not profile_map:
+            return 0
+        now = self._now()
+        updated = 0
+        with self._lock:
+            for (site_id, member_id), prof in profile_map.items():
+                cur = self._conn.execute(
+                    """
+                    UPDATE members SET
+                        birthday=CASE WHEN ? != '' THEN ? ELSE birthday END,
+                        height_cm=CASE WHEN ? > 0 THEN ? ELSE height_cm END,
+                        blood_type=CASE WHEN ? != '' THEN ? ELSE blood_type END,
+                        birthplace=CASE WHEN ? != '' THEN ? ELSE birthplace END,
+                        constellation=CASE WHEN ? != '' THEN ? ELSE constellation END,
+                        updated_at=?
+                    WHERE site_id=? AND member_id=?
+                    """,
+                    (
+                        prof.get("birthday", ""), prof.get("birthday", ""),
+                        float(prof.get("height_cm") or 0.0), float(prof.get("height_cm") or 0.0),
+                        prof.get("blood_type", ""), prof.get("blood_type", ""),
+                        prof.get("birthplace", ""), prof.get("birthplace", ""),
+                        prof.get("constellation", ""), prof.get("constellation", ""),
+                        now, site_id, member_id,
+                    ),
+                )
+                updated += cur.rowcount
+            self._conn.commit()
+        return updated
 
     def update_member_instagram_handles(self, handle_map: dict[tuple[str, str], str]) -> int:
         """Persist discovered official Instagram handles for members. Returns count updated."""
@@ -601,6 +845,7 @@ class Storage:
                 if not display_hint and latest_act:
                     display_hint = latest_act[5:]  # e.g. "11-26 17:00"
 
+                r_keys = set(r.keys())
                 members.append(
                     MemberInfo(
                         site_id=sid,
@@ -614,6 +859,11 @@ class Storage:
                         instagram_handle=ig_h,
                         latest_activity_at=latest_act,
                         is_active=bool(r["is_active"]),
+                        birthday=r["birthday"] or "" if "birthday" in r_keys else "",
+                        height_cm=float(r["height_cm"] or 0.0) if "height_cm" in r_keys else 0.0,
+                        blood_type=r["blood_type"] or "" if "blood_type" in r_keys else "",
+                        birthplace=r["birthplace"] or "" if "birthplace" in r_keys else "",
+                        constellation=r["constellation"] or "" if "constellation" in r_keys else "",
                     )
                 )
 

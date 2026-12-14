@@ -132,7 +132,13 @@ class BlogService:
         from .hinata_msg import HinataMsgClient
 
         self.hinata_msg = HinataMsgClient(self.config, self.http)
+        self.instagram._risk_cb = self.record_risk
+        self.tiktok._risk_cb = self.record_risk
+        self.hinata_msg._risk_cb = self.record_risk
         self.x_client = XClient(self.http, self.config)
+        from .live_events import LiveScheduleFetcher
+
+        self.live_fetcher = LiveScheduleFetcher(self.http, self.config)
         self.translator = BlogTranslator(self.http, self.config)
         self.notifier = Notifier(self.config, self.http, self.event_bus)
         self.monitor = BlogMonitor(self)
@@ -142,6 +148,12 @@ class BlogService:
         self._tab_refresh_inflight: set[str] = set()
         self._tab_refresh_last_ts: dict[str, float] = {}
         self._tab_refresh_global_ts: float = 0.0
+
+    def record_risk(self, platform: str, kind: str, detail: str = "") -> None:
+        try:
+            self.storage.record_risk_event(platform, kind, detail)
+        except Exception:
+            pass
 
     def _get_post_lock(self, site_id: str, post_id: str) -> threading.Lock:
         key = f"{site_id}:{post_id}"
@@ -206,6 +218,24 @@ class BlogService:
                 synced.extend(mems)
             except Exception as exc:
                 logger.warning("Failed syncing members for %s: %s", provider.site_id, exc)
+        # Enrich birthday, height, blood_type, birthplace, constellation for Sakurazaka/Hinatazaka/Bokuao
+        if fetch_avatars and synced:
+            need_prof = [m for m in synced if m.site_id != "nogizaka46" and (force_refresh or not m.birthday or not m.height_cm)]
+            if need_prof:
+                try:
+                    prof_map = self.instagram.discover_profiles_batch(need_prof, bypass_cache=force_refresh)
+                    if prof_map:
+                        self.storage.update_member_profiles(prof_map)
+                        for m in synced:
+                            p = prof_map.get((m.site_id, m.member_id))
+                            if p:
+                                m.birthday = p.get("birthday") or m.birthday
+                                m.height_cm = float(p.get("height_cm") or m.height_cm or 0.0)
+                                m.blood_type = p.get("blood_type") or m.blood_type
+                                m.birthplace = p.get("birthplace") or m.birthplace
+                                m.constellation = p.get("constellation") or m.constellation
+                except Exception as exc:
+                    logger.debug("Member profile enrichment skipped: %s", exc)
         return synced
 
     def list_members(self, site_id: str | None = None, starred_only: bool = False) -> list[MemberInfo]:
@@ -1167,12 +1197,12 @@ class BlogService:
                 ig_p["monitor_scope"] = "starred_only"
             if "monitor_interval_minutes" in ig_p:
                 try:
-                    ig_p["monitor_interval_minutes"] = max(10, min(int(ig_p["monitor_interval_minutes"]), 720))
+                    ig_p["monitor_interval_minutes"] = max(2, min(int(ig_p["monitor_interval_minutes"]), 720))
                 except Exception:
                     ig_p.pop("monitor_interval_minutes", None)
             if "monitor_batch_size" in ig_p:
                 try:
-                    ig_p["monitor_batch_size"] = max(1, min(int(ig_p["monitor_batch_size"]), 15))
+                    ig_p["monitor_batch_size"] = max(1, min(int(ig_p["monitor_batch_size"]), 60))
                 except Exception:
                     ig_p.pop("monitor_batch_size", None)
             if "api_ttl_seconds" in ig_p:
@@ -1185,7 +1215,7 @@ class BlogService:
             tk_p = dict(clean_patch["tiktok"])
             if "monitor_interval_minutes" in tk_p:
                 try:
-                    tk_p["monitor_interval_minutes"] = max(10, min(int(tk_p["monitor_interval_minutes"]), 720))
+                    tk_p["monitor_interval_minutes"] = max(2, min(int(tk_p["monitor_interval_minutes"]), 720))
                 except Exception:
                     tk_p.pop("monitor_interval_minutes", None)
             if "monitor_pages" in tk_p:
@@ -1200,7 +1230,7 @@ class BlogService:
             yt_p = dict(clean_patch["youtube"])
             if "monitor_interval_minutes" in yt_p:
                 try:
-                    yt_p["monitor_interval_minutes"] = max(15, min(int(yt_p["monitor_interval_minutes"]), 720))
+                    yt_p["monitor_interval_minutes"] = max(2, min(int(yt_p["monitor_interval_minutes"]), 720))
                 except Exception:
                     yt_p.pop("monitor_interval_minutes", None)
             clean_patch["youtube"] = yt_p
@@ -1409,10 +1439,13 @@ class BlogService:
         """Ensure all photos of an Instagram post are saved locally and copy them to Windows clipboard (CF_HDROP) for QQ."""
         sc = str(shortcode).strip()
         post = self.storage.get_ig_post(site_id, sc)
-        expected = int((post or {}).get("image_count") or 0)
+        imgs_meta = (post or {}).get("images", [])
+        expected = sum(1 for img in imgs_meta if not img.get("is_video")) if imgs_meta else int((post or {}).get("image_count") or 0)
         files: list[Path] = []
         if post:
-            for img in sorted(post.get("images", []), key=lambda x: int(x.get("idx") or 0)):
+            for img in sorted(imgs_meta, key=lambda x: int(x.get("idx") or 0)):
+                if img.get("is_video"):
+                    continue
                 lp = img.get("local_path", "")
                 if lp and Path(lp).exists() and Path(lp).is_file():
                     files.append(Path(lp))
@@ -1421,7 +1454,7 @@ class BlogService:
             files = [
                 Path(i.local_path)
                 for i in sorted(res.post.images, key=lambda x: int(x.idx))
-                if i.local_path and Path(i.local_path).exists() and Path(i.local_path).is_file()
+                if not i.is_video and i.local_path and Path(i.local_path).exists() and Path(i.local_path).is_file()
             ]
             post = self.storage.get_ig_post(site_id, sc) or res.post.to_dict()
 
@@ -2787,7 +2820,50 @@ class BlogService:
         errors: list[str] = []
         stealth = bool(self.config.get("monitor", "stealth_jitter", default=True))
 
+        wv_results: dict[str, list[IgPost]] = {}
+        ig_auth_st = self.ig_auth_status()
+        if ig_auth_st.get("logged_in") and not ig_auth_st.get("expired") and targets:
+            def _on_wv_member(done: int, total: int, tgt: dict[str, str], _posts: list[IgPost]) -> None:
+                self.event_bus.publish(
+                    "ig_refresh_progress",
+                    {
+                        "done": done,
+                        "total": total,
+                        "name": tgt.get("member_name_zh") or tgt.get("member_name_ja") or tgt.get("handle", ""),
+                        "handle": tgt.get("handle", ""),
+                        "new_count": new_count,
+                    },
+                )
+
+            try:
+                wv_results = self.instagram.fetch_profiles_via_playwright(
+                    [
+                        {
+                            "handle": m.instagram_handle,
+                            "site_id": m.site_id,
+                            "member_id": m.member_id,
+                            "member_name_ja": m.name_ja,
+                            "member_name_zh": m.name_zh,
+                        }
+                        for m in targets
+                        if m.instagram_handle
+                    ],
+                    on_member=_on_wv_member,
+                )
+            except Exception as exc:
+                logger.warning("refresh_instagram_posts batch WebView failed: %s", exc)
+
         for idx_m, m in enumerate(targets):
+            hl = (m.instagram_handle or "").lower()
+            if hl in wv_results:
+                posts = wv_results[hl]
+                checked_handles.append(m.instagram_handle)
+                for p in posts:
+                    if self.storage.upsert_ig_post(p):
+                        new_count += 1
+                    fetched += 1
+                continue
+
             if idx_m > 0 and not force_refresh and stealth:
                 time.sleep(random.uniform(0.8, 1.5))
             self.event_bus.publish(
@@ -3148,31 +3224,94 @@ class BlogService:
         new_posts_out: list[dict[str, Any]] = []
         errors: list[str] = []
 
+        def _handle_newly_discovered(
+            newly_list: list[IgPost],
+            is_starred: bool,
+        ) -> None:
+            should_download = auto_dl_mode == "all" or (auto_dl_mode == "starred_only" and is_starred)
+            should_notify = notify_mode == "all" or (notify_mode == "starred_only" and is_starred)
+            if not (should_download or should_notify) or not newly_list:
+                return
+            for p in reversed(newly_list):
+                try:
+                    if should_download:
+                        dl_res = self.grab_ig_post(p.site_id, p.shortcode)
+                        p = dl_res.post
+                    p.is_new = True
+                    if should_notify:
+                        channels = self.notifier.notify_new_ig_post(p, web_base_url=web_base_url)
+                        pseudo_blog = BlogPost(
+                            site_id=p.site_id,
+                            post_id=f"ig:{p.shortcode}",
+                            url=p.url,
+                            title=f"[IG] {(p.caption or '').strip().splitlines()[0][:40] if (p.caption or '').strip() else '@' + p.handle}",
+                            published_at=p.published_at,
+                            member_id=p.member_id,
+                            member_name_ja=p.member_name_ja,
+                            member_name_zh=p.member_name_zh,
+                            image_urls=p.image_urls,
+                            saved_dir=p.saved_dir,
+                            downloaded_count=p.downloaded_count,
+                        )
+                        self.storage.record_notification(pseudo_blog, channels)
+                    new_posts_out.append(p.to_dict())
+                except Exception as exc:
+                    errors.append(f"{p.site_id}:{p.shortcode}: {exc}")
+                    logger.warning("Failed handling new IG post %s:%s: %s", p.site_id, p.shortcode, exc)
+
+        # Batch WebView GraphQL check when user is logged into IG: visits all target members'
+        # official IG profiles in ONE shared headless Edge session (no 429, no mirror lag, works
+        # regardless of whether user follows those members).
+        webview_results: dict[str, list[IgPost]] = {}
+        ig_auth_st = self.ig_auth_status()
+        if ig_auth_st.get("logged_in") and not ig_auth_st.get("expired") and targets:
+            try:
+                webview_results = self.instagram.fetch_profiles_via_playwright(
+                    [
+                        {
+                            "handle": m.instagram_handle,
+                            "site_id": m.site_id,
+                            "member_id": m.member_id,
+                            "member_name_ja": m.name_ja,
+                            "member_name_zh": m.name_zh,
+                        }
+                        for m in targets
+                        if m.instagram_handle
+                    ],
+                    stop_event=stop_event,
+                )
+            except Exception as exc:
+                logger.warning("IG monitor batch WebView failed: %s", exc)
+
         for idx_m, m in enumerate(targets):
             if stop_event is not None and stop_event.is_set():
                 break
-            if idx_m > 0 and not force and stealth:
-                gap = random.uniform(2.5, 5.5)
-                if stop_event is not None:
-                    if stop_event.wait(timeout=gap):
-                        break
-                else:
-                    time.sleep(gap)
-
+            hl = (m.instagram_handle or "").lower()
             seed_key = f"ig_seeded:{m.member_key}"
             already_seeded = self.storage.get_state(seed_key) == "1"
-            try:
-                posts = self.instagram.fetch_user_posts(
-                    m.instagram_handle,
-                    site_id=m.site_id,
-                    member_id=m.member_id,
-                    member_name_ja=m.name_ja,
-                    member_name_zh=m.name_zh,
-                    bypass_cache=force,
-                )
-            except Exception as exc:
-                errors.append(f"{m.name_zh}(@{m.instagram_handle}): {exc}")
-                posts = []
+
+            if hl in webview_results:
+                posts = webview_results[hl]
+            else:
+                if idx_m > 0 and not force and stealth:
+                    gap = random.uniform(2.5, 5.5)
+                    if stop_event is not None:
+                        if stop_event.wait(timeout=gap):
+                            break
+                    else:
+                        time.sleep(gap)
+                try:
+                    posts = self.instagram.fetch_user_posts(
+                        m.instagram_handle,
+                        site_id=m.site_id,
+                        member_id=m.member_id,
+                        member_name_ja=m.name_ja,
+                        member_name_zh=m.name_zh,
+                        bypass_cache=force,
+                    )
+                except Exception as exc:
+                    errors.append(f"{m.name_zh}(@{m.instagram_handle}): {exc}")
+                    posts = []
 
             newly_discovered: list[IgPost] = []
             for p in posts:
@@ -3180,41 +3319,12 @@ class BlogService:
                     newly_discovered.append(p)
 
             is_starred = m.member_key in starred_set
-            should_download = auto_dl_mode == "all" or (auto_dl_mode == "starred_only" and is_starred)
-            should_notify = notify_mode == "all" or (notify_mode == "starred_only" and is_starred)
-
             if not already_seeded:
                 self.storage.set_state(seed_key, "1")
                 if not notify_on_seed:
                     newly_discovered = []
 
-            if (should_download or should_notify) and newly_discovered:
-                for p in reversed(newly_discovered):
-                    try:
-                        if should_download:
-                            dl_res = self.grab_ig_post(p.site_id, p.shortcode)
-                            p = dl_res.post
-                        p.is_new = True
-                        if should_notify:
-                            channels = self.notifier.notify_new_ig_post(p, web_base_url=web_base_url)
-                            pseudo_blog = BlogPost(
-                                site_id=p.site_id,
-                                post_id=f"ig:{p.shortcode}",
-                                url=p.url,
-                                title=f"[IG] {(p.caption or '').strip().splitlines()[0][:40] if (p.caption or '').strip() else '@' + p.handle}",
-                                published_at=p.published_at,
-                                member_id=p.member_id,
-                                member_name_ja=p.member_name_ja,
-                                member_name_zh=p.member_name_zh,
-                                image_urls=p.image_urls,
-                                saved_dir=p.saved_dir,
-                                downloaded_count=p.downloaded_count,
-                            )
-                            self.storage.record_notification(pseudo_blog, channels)
-                        new_posts_out.append(p.to_dict())
-                    except Exception as exc:
-                        errors.append(f"{p.site_id}:{p.shortcode}: {exc}")
-                        logger.warning("Failed handling new IG post %s:%s: %s", p.site_id, p.shortcode, exc)
+            _handle_newly_discovered(newly_discovered, is_starred)
 
             # Check active 24h IG Stories for this member and permanently archive before expiration
             if bool(ig_cfg.get("stories_enabled", False)):
@@ -4432,6 +4542,7 @@ class BlogService:
             "total_files": sum(x["files"] for x in storage_breakdown),
             "breakdown": storage_breakdown,
         }
+        stats["risk_control"] = self.storage.get_risk_stats()
         return stats
 
     # ---- Instagram Persistent Session Auth ----
@@ -4525,3 +4636,50 @@ class BlogService:
     def tiktok_auth_logout(self) -> dict[str, Any]:
         self.tiktok.clear_tiktok_auth()
         return {"ok": True, "status": self.tiktok.tiktok_auth_status()}
+
+    # ---- Official Live & Event Schedule ----
+    def sync_live_events(self, site_id: str | None = None) -> dict[str, Any]:
+        events, errors = self.live_fetcher.fetch_all(site_id=site_id)
+        saved = self.storage.replace_live_events(events, site_id=site_id)
+        now_s = time.strftime("%Y-%m-%d %H:%M:%S")
+        self.storage.set_state("live_events_synced_at", now_s)
+        return {
+            "ok": len(events) > 0 or not errors,
+            "count": saved,
+            "synced_at": now_s,
+            "errors": errors,
+        }
+
+    def list_live_events(
+        self,
+        *,
+        site_id: str | None = None,
+        category: str | None = None,
+        include_past: bool = False,
+        month: str = "",
+        auto_sync_if_empty: bool = True,
+    ) -> dict[str, Any]:
+        today_s = time.strftime("%Y-%m-%d")
+        all_rows = self.storage.list_live_events(limit=1500)
+        sync_errors: list[str] = []
+        if not all_rows and auto_sync_if_empty:
+            sync_res = self.sync_live_events()
+            sync_errors = sync_res.get("errors") or []
+            all_rows = self.storage.list_live_events(limit=1500)
+        from_date = "" if include_past else today_s
+        events = self.storage.list_live_events(
+            site_id=site_id or None,
+            category=category or None,
+            from_date=from_date,
+            month=month,
+            limit=800,
+        )
+        upcoming_count = sum(1 for r in all_rows if r.get("event_date", "") >= today_s)
+        return {
+            "events": events,
+            "total": len(all_rows),
+            "upcoming_count": upcoming_count,
+            "today": today_s,
+            "synced_at": self.storage.get_state("live_events_synced_at", ""),
+            "errors": sync_errors,
+        }

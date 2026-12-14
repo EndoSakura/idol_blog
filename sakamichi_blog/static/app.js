@@ -89,6 +89,16 @@ function esc(s) {
     .replace(/"/g, "&quot;");
 }
 
+function decodeHtmlEntities(s) {
+  return String(s ?? "")
+    .replace(/&amp;/g, "&")
+    .replace(/&lt;/g, "<")
+    .replace(/&gt;/g, ">")
+    .replace(/&quot;/g, '"')
+    .replace(/&#39;|&apos;/g, "'")
+    .replace(/&nbsp;/g, " ");
+}
+
 function safeHref(url) {
   const s = String(url ?? "").trim();
   return /^https?:\/\//i.test(s) ? esc(s) : "#";
@@ -479,6 +489,7 @@ function updateGlobalRefreshBtn(tab) {
     youtube: ["刷新 YouTube", "同步四团官方 YouTube 频道视频"],
     x: ["刷新 X", "刷新 X 第三方动态"],
     members: ["刷新成员", "重新加载成员列表"],
+    schedule: ["刷新日程", "同步三坂道与仆青官网最新 Live 日程"],
     stats: ["刷新统计", "重新统计全站多维度数据"],
     settings: ["检查更新", "检查官方博客更新"],
   };
@@ -487,8 +498,53 @@ function updateGlobalRefreshBtn(tab) {
   b.title = tip;
 }
 
+function bumpTabBadge(tab, delta = 1) {
+  if (!tab || state.tab === tab) return;
+  const pill = document.querySelector(`.nav-pill[data-tab="${tab}"]`);
+  if (!pill) return;
+  let badge = pill.querySelector(".nav-badge");
+  if (!badge) {
+    badge = document.createElement("span");
+    badge.className = "nav-badge";
+    badge.dataset.cnt = "0";
+    pill.appendChild(badge);
+  }
+  const next = (Number(badge.dataset.cnt || 0) || 0) + delta;
+  badge.dataset.cnt = String(next);
+  badge.textContent = next > 99 ? "99+" : `+${next}`;
+}
+
+function clearTabBadge(tab) {
+  if (!tab) return;
+  document.querySelector(`.nav-pill[data-tab="${tab}"] .nav-badge`)?.remove();
+}
+
+const _READ_STORAGE_KEY = "sakamichi_read_keys_v1";
+const _readSet = (() => {
+  try {
+    const arr = JSON.parse(localStorage.getItem(_READ_STORAGE_KEY) || "[]");
+    return new Set(Array.isArray(arr) ? arr : []);
+  } catch {
+    return new Set();
+  }
+})();
+
+function isItemRead(key) {
+  return Boolean(key && _readSet.has(key));
+}
+
+function markItemRead(key) {
+  if (!key || _readSet.has(key)) return;
+  _readSet.add(key);
+  try {
+    const arr = Array.from(_readSet).slice(-800);
+    localStorage.setItem(_READ_STORAGE_KEY, JSON.stringify(arr));
+  } catch {}
+}
+
 function switchTab(tab, opts = {}) {
   state.tab = tab;
+  clearTabBadge(tab);
   updateGlobalRefreshBtn(tab);
   if (tab !== "member-detail") {
     try {
@@ -540,6 +596,7 @@ function switchTab(tab, opts = {}) {
     scheduleTabBackgroundRefresh("x", { siteId: state.x.site || "" });
   }
   if (tab === "members") renderMembers();
+  if (tab === "schedule") loadLiveSchedule().catch(() => {});
   if (tab === "settings") {
     loadNotifications().catch(() => {});
     loadCacheStats();
@@ -720,6 +777,7 @@ function connectSSE() {
         });
       }
       toast(`${ev.headline} ${ev.summary}`, "ok", acts);
+      bumpTabBadge("feed", 1);
       if (window.Notification && Notification.permission === "granted" && state.config?.notifications?.browser_push) {
         new Notification(ev.headline, { body: ev.summary });
       }
@@ -751,6 +809,7 @@ function connectSSE() {
         });
       }
       toast(`${ev.headline} ${ev.summary}`, "ok", acts);
+      bumpTabBadge("feed", 1);
       if (window.Notification && Notification.permission === "granted" && state.config?.notifications?.browser_push) {
         new Notification(ev.headline, { body: ev.summary });
       }
@@ -773,6 +832,7 @@ function connectSSE() {
       const acts = [{ label: "🎬 查看 TikTok", primary: true, onClick: () => switchTab("tiktok") }];
       if (ev.saved_dir) acts.push({ label: "📂 打开文件夹", onClick: () => openFolder(ev.saved_dir) });
       toast(`${ev.headline} ${ev.summary}`, "ok", acts);
+      bumpTabBadge("feed", 1);
       if (window.Notification && Notification.permission === "granted" && state.config?.notifications?.browser_push) {
         new Notification(ev.headline, { body: ev.summary });
       }
@@ -785,6 +845,7 @@ function connectSSE() {
       const ev = JSON.parse(e.data);
       const acts = [{ label: "📺 查看 YouTube", primary: true, onClick: () => switchTab("youtube") }];
       toast(`${ev.headline} ${ev.summary}`, "ok", acts);
+      bumpTabBadge("feed", 1);
       if (window.Notification && Notification.permission === "granted" && state.config?.notifications?.browser_push) {
         new Notification(ev.headline, { body: ev.summary });
       }
@@ -1175,8 +1236,9 @@ async function loadPosts(reset = true) {
     state.postsOffset = 0;
     const grid = $("#blogGrid");
     if (grid && !state.posts.length) renderSkeletonGrid(grid, 8, "card");
+    const keepLimit = Math.min(200, Math.max(16, state.posts.length || 16));
     const qs = new URLSearchParams({
-      limit: "16",
+      limit: String(keepLimit),
       offset: "0",
     });
     if (state.feedFilter.site) qs.set("site_id", state.feedFilter.site);
@@ -1194,7 +1256,7 @@ async function loadPosts(reset = true) {
         ? true
         : data.has_more !== undefined
         ? Boolean(data.has_more)
-        : batch.length >= 16;
+        : batch.length >= keepLimit;
     $("#btnLoadMorePosts").classList.toggle("hidden", !hasMore);
     return;
   }
@@ -1264,18 +1326,28 @@ function renderPosts() {
           ? `<span class="badge" style="background:rgba(0,0,0,0.55);color:#fff;">${p.image_count} 图</span>`
           : "";
       const trBadge = p.translated ? `<span class="badge badge-tr">译</span>` : "";
-      const displayTitle = p.title_zh || p.title || "(无标题)";
-      const subOrigTitle = p.title_zh && p.title && p.title_zh !== p.title ? `<div class="blog-title-sub">${esc(p.title)}</div>` : "";
-      const displayExcerpt = p.body_zh ? p.body_zh.slice(0, 95) : p.excerpt || p.body_text?.slice(0, 90) || "";
+      const displayTitle = decodeHtmlEntities(p.title_zh || p.title || "(无标题)");
+      const subOrigTitle = p.title_zh && p.title && p.title_zh !== p.title ? `<div class="blog-title-sub">${esc(decodeHtmlEntities(p.title))}</div>` : "";
+      const rawExcerpt = p.body_zh ? p.body_zh : p.excerpt || p.body_text || "";
+      const displayExcerpt = decodeHtmlEntities(rawExcerpt).replace(/\s+/g, " ").trim().slice(0, 120);
+      const isTextOnly = !coverSrc && p.detail_fetched && (p.image_count || 0) === 0;
+      const readCls = isItemRead(`blog:${p.site_id}:${p.post_id}`) ? " is-read" : "";
 
-      return `<article class="blog-card" data-site="${esc(p.site_id)}" data-id="${esc(p.post_id)}">
-        <div class="blog-cover" data-action="detail">
-          ${coverSrc ? `<img src="${coverSrc}" ${imgLoadAttr} decoding="async" alt="" />` : `<div class="blog-cover-empty">暂无封面图</div>`}
-          <div class="blog-cover-badges">
-            <div style="display:flex;gap:4px;align-items:center;">${siteBadge(p.site_id)}${trBadge}</div>
-            ${dlBadge}
-          </div>
-        </div>
+      return `<article class="blog-card${readCls}" data-site="${esc(p.site_id)}" data-id="${esc(p.post_id)}">
+        ${
+          isTextOnly
+            ? `<div style="display:flex;justify-content:space-between;align-items:center;padding:10px 12px 0;gap:6px;">
+                <div style="display:flex;gap:4px;align-items:center;">${siteBadge(p.site_id)}${trBadge}</div>
+                <span class="badge">📝 纯文字</span>
+              </div>`
+            : `<div class="blog-cover" data-action="detail">
+                ${coverSrc ? `<img src="${coverSrc}" ${imgLoadAttr} decoding="async" alt="" />` : `<div class="blog-cover-empty">${p.image_count > 0 ? `🖼️ 待抓取（约 ${p.image_count} 张）` : "🖼️ 点击抓取原图"}</div>`}
+                <div class="blog-cover-badges">
+                  <div style="display:flex;gap:4px;align-items:center;">${siteBadge(p.site_id)}${trBadge}</div>
+                  ${dlBadge}
+                </div>
+              </div>`
+        }
         <div class="blog-body">
           <div class="blog-meta-row">
             <span class="blog-member${p.member_id ? " blog-member-link" : ""}" data-action="member" data-site="${esc(p.site_id)}" data-mid="${esc(p.member_id || "")}">${esc(p.member_name_zh || p.member_name_ja)}</span>
@@ -1983,10 +2055,12 @@ function renderTiktokGrid() {
           : v.site_id === "bokuao"
           ? "tk-mtag bokuao"
           : "tk-mtag";
-      const memberTagsHtml = mNames.length
-        ? mNames
+      const shownNames = mNames.slice(0, 2);
+      const extraTagCnt = Math.max(0, mNames.length - shownNames.length);
+      const memberTagsHtml = shownNames.length
+        ? shownNames
             .map((nm, i) => `<button type="button" class="${tagCls}" data-mkey="${esc(mKeys[i] || "")}" data-mlabel="${esc(nm)}">#${esc(nm)}</button>`)
-            .join("")
+            .join("") + (extraTagCnt > 0 ? `<span class="alias-tag" title="${esc(mNames.slice(2).join(", "))}">+${extraTagCnt}</span>` : "")
         : `<span class="alias-tag">团体 / 未标成员</span>`;
 
       const dlBadge = v.downloaded
@@ -1994,13 +2068,14 @@ function renderTiktokGrid() {
         : "";
 
       return `<article class="tk-card" data-site="${esc(v.site_id)}" data-vid="${esc(v.video_id)}">
-        <div class="tk-cover" data-action="${v.downloaded ? "play" : "download"}">
-          <img src="${coverSrc}" loading="lazy" decoding="async" alt="" onerror="this.style.opacity=0.2" />
+        <div class="tk-cover" data-action="${v.downloaded ? "play" : "download"}" style="background:linear-gradient(135deg,#1e293b,#0f172a);">
+          <img src="${coverSrc}" loading="lazy" decoding="async" alt="" onerror="this.style.display='none';this.parentElement.querySelector('.tk-cover-fallback')?.classList.remove('hidden');" />
+          <div class="tk-cover-fallback hidden" style="position:absolute;inset:0;display:flex;align-items:center;justify-content:center;padding:16px;text-align:center;color:rgba(255,255,255,0.75);font-size:12.5px;line-height:1.4;">${esc((v.title || "TikTok 视频").slice(0, 48))}</div>
           <div class="tk-cover-badges">
             ${siteBadge(v.site_id)}
             ${dlBadge}
           </div>
-          ${v.downloaded ? `<div class="tk-play-pill">▶</div>` : ""}
+          <div class="tk-play-pill">${v.downloaded ? "▶" : "☁️"}</div>
           <div class="tk-cover-footer">
             <span>▶ ${esc(v.views_text || "-")}</span>
             <span>${esc(fmtShortTime(v.published_at))}</span>
@@ -3549,7 +3624,9 @@ function renderIgPosts() {
         : typeTag;
       const storyBadge = isStory ? `<span class="badge badge-story">⚡ 快拍</span>` : "";
       const trBadge = p.translated ? `<span class="badge badge-tr">译</span>` : "";
-      const displayCap = (p.caption_zh || p.caption || "").replace(/[\ufe0e\ufe0f\u200b-\u200f\u2060\ufeff\u2800]+/g, "").trim();
+      const displayCap = decodeHtmlEntities(p.caption_zh || p.caption || "")
+        .replace(/[\u200b-\u200f\u202a-\u202e\u2060-\u206f\ufe0e\ufe0f\ufeff\u2800\u3164]+/g, "")
+        .trim();
       const firstLine =
         displayCap.split("\n").find((ln) => ln.trim()) ||
         (isStory ? `⚡ 24h 快拍 · ${vidCount > 0 ? "原视频" : "原图"}` : `@${p.handle}`);
@@ -4054,13 +4131,20 @@ function renderMembers() {
     return genOrder(a.generation) - genOrder(b.generation);
   });
 
+  const sortMode = $("#memberSortSelect")?.value || "generation";
   const renderOneMemberCard = (m) => {
     const av = m.avatar_url ? proxyImg(m.avatar_url, true) : "";
     const monogram = (m.name_zh || m.name_ja || "?").slice(0, 1);
-    const tags = (m.aliases || [])
-      .slice(0, 7)
-      .map((a) => `<span class="alias-tag">${esc(a)}</span>`)
-      .join("");
+    const profParts = [];
+    if (m.birthday) profParts.push(`<span style="white-space:nowrap;">🎂 ${esc(m.birthday)}</span>`);
+    if (m.height_cm > 0) profParts.push(`<span style="white-space:nowrap;">📏 ${m.height_cm}cm</span>`);
+    if (m.blood_type && m.blood_type !== "不明") profParts.push(`<span style="white-space:nowrap;">🩸 ${esc(m.blood_type)}型</span>`);
+    if (m.birthplace) profParts.push(`<span style="white-space:nowrap;">📍 ${esc(m.birthplace)}</span>`);
+    const profLine = profParts.length ? `<div class="stat-text" style="font-size:11.5px;margin-top:2px;display:flex;flex-wrap:wrap;gap:2px 6px;">${profParts.join("")}</div>` : "";
+    const allAliases = m.aliases || [];
+    const shownAliases = allAliases.slice(0, 2);
+    const extraAliasCnt = Math.max(0, allAliases.length - shownAliases.length);
+    const tags = shownAliases.map((a) => `<span class="alias-tag">${esc(a)}</span>`).join("") + (extraAliasCnt > 0 ? `<span class="alias-tag" title="${esc(allAliases.slice(2).join(", "))}">+${extraAliasCnt}</span>` : "");
     return `<div class="member-card" data-key="${esc(m.member_key)}" data-site="${esc(m.site_id)}" data-id="${esc(m.member_id)}">
         <div class="member-top" data-action="hub" title="点击进入 ${esc(m.name_zh || m.name_ja)} 专属主页">
           ${av ? `<img class="member-avatar" src="${av}" loading="lazy" decoding="async" alt="" />` : `<div class="member-avatar">${esc(monogram)}</div>`}
@@ -4070,8 +4154,8 @@ function renderMembers() {
               ${siteBadge(m.site_id)}
             </div>
             <div class="member-ja">${esc(m.name_ja)}</div>
+            ${profLine}
             <div class="member-upd">${m.latest_update_hint ? `最近更新: ${esc(m.latest_update_hint)}` : ""}</div>
-            ${m.instagram_handle ? `<a class="member-ig-link" href="https://www.instagram.com/${encodeURIComponent(m.instagram_handle)}/" target="_blank" rel="noopener">📷 @${esc(m.instagram_handle)}</a>` : ""}
           </div>
           <button class="star-btn ${m.starred ? "starred" : ""}" data-action="star" title="关注/取消关注">
             ${m.starred ? "★" : "☆"}
@@ -4079,25 +4163,47 @@ function renderMembers() {
         </div>
         <div class="alias-tags" data-action="hub" style="cursor:pointer;">${tags}</div>
         <div class="member-actions">
-          <button class="primary-btn small" data-action="hub">👤 主页</button>
-          <button class="ghost-btn small" data-action="grab" title="抓最新博客原图">博客</button>
-          <button class="ghost-btn small" data-action="ig" title="${m.instagram_handle ? "抓取该成员最新 Instagram 原图" : "探测并抓取该成员 Instagram"}">IG</button>
-          <button class="ghost-btn small" data-action="tiktok" title="查看该成员的 TikTok 视频">TT</button>
-          <button class="ghost-btn small" data-action="alias" title="编辑简称与 IG 账号">简称</button>
+          <button class="primary-btn small" data-action="hub" style="flex:1;">👤 主页</button>
+          <button class="ghost-btn small" data-action="grab" title="一键抓取最新博客原图">📥 抓图</button>
+          <button class="ghost-btn small" data-action="ig" title="${m.instagram_handle ? "抓取该成员最新 Instagram 原图 (@" + esc(m.instagram_handle) + ")" : "探测并抓取该成员 Instagram"}">📷</button>
+          <button class="ghost-btn small" data-action="tiktok" title="查看该成员的 TikTok 视频">🎬</button>
+          <button class="ghost-btn small" data-action="alias" title="编辑简称与 IG 账号">✏️</button>
         </div>
       </div>`;
   };
 
-  grid.innerHTML = sortedGroups
-    .map(
-      (grp) => `
-      <div style="grid-column:1 / -1;display:flex;align-items:center;justify-content:space-between;padding:8px 14px;margin-top:6px;border-radius:10px;background:var(--bg-soft);border-left:4px solid var(--accent);">
-        <strong style="font-size:14px;">${esc(siteLabel(grp.site_id))} · ${esc(grp.generation)}</strong>
-        <span class="stat-text">${grp.items.length} 人</span>
-      </div>
-      ${grp.items.map(renderOneMemberCard).join("")}`
-    )
-    .join("");
+  if (sortMode === "generation") {
+    grid.innerHTML = sortedGroups
+      .map(
+        (grp) => `
+        <div style="grid-column:1 / -1;display:flex;align-items:center;justify-content:space-between;padding:8px 14px;margin-top:6px;border-radius:10px;background:var(--bg-soft);border-left:4px solid var(--accent);">
+          <strong style="font-size:14px;">${esc(siteLabel(grp.site_id))} · ${esc(grp.generation)}</strong>
+          <span class="stat-text">${grp.items.length} 人</span>
+        </div>
+        ${grp.items.map(renderOneMemberCard).join("")}`
+      )
+      .join("");
+  } else {
+    const todayMd = new Date().toISOString().slice(5, 10);
+    const bdayDays = (b) => {
+      if (!b || b.length < 10) return 9999;
+      const md = b.slice(5, 10);
+      const [m1, d1] = todayMd.split("-").map(Number);
+      const [m2, d2] = md.split("-").map(Number);
+      const diff = (m2 - m1) * 31 + (d2 - d1);
+      return diff >= 0 ? diff : diff + 372;
+    };
+    const sorted = [...list].sort((a, b) => {
+      if (sortMode === "height_desc") return (b.height_cm || 0) - (a.height_cm || 0);
+      if (sortMode === "height_asc") return (a.height_cm || 999) - (b.height_cm || 999);
+      if (sortMode === "age_asc") return (b.birthday || "").localeCompare(a.birthday || "");
+      if (sortMode === "age_desc") return (a.birthday || "9999").localeCompare(b.birthday || "9999");
+      if (sortMode === "birthday_soon") return bdayDays(a.birthday) - bdayDays(b.birthday);
+      if (sortMode === "blood") return (a.blood_type || "ZZ").localeCompare(b.blood_type || "ZZ");
+      return 0;
+    });
+    grid.innerHTML = sorted.map(renderOneMemberCard).join("");
+  }
 
   grid.querySelectorAll(".member-card").forEach((card) => {
     const key = card.dataset.key;
@@ -5322,8 +5428,21 @@ function bindEvents() {
         e.preventDefault();
         setLightboxMode("fit");
       }
-    } else if (!$("#videoModal").classList.contains("hidden") && e.key === "Escape") {
-      closeVideoPlayer();
+      if (e.key === "d" || e.key === "D") {
+        e.preventDefault();
+        $("#lbDownloadLink")?.click();
+      }
+    } else if (!$("#videoModal").classList.contains("hidden")) {
+      if (e.key === "Escape") closeVideoPlayer();
+      if ((e.key === "ArrowUp" || e.key === "ArrowDown") && state.tiktok.videos?.length) {
+        e.preventDefault();
+        const dlList = state.tiktok.videos.filter((x) => x.downloaded);
+        const curIdx = dlList.findIndex((x) => x.video_id === state._playingTkVideoId);
+        if (curIdx >= 0 && dlList.length > 1) {
+          const nextIdx = (curIdx + (e.key === "ArrowDown" ? 1 : -1) + dlList.length) % dlList.length;
+          openVideoPlayer(dlList[nextIdx]);
+        }
+      }
     } else if (!$("#ytModal").classList.contains("hidden") && e.key === "Escape") {
       closeYoutubeModal();
     } else if (e.key === "Escape") {
@@ -5447,6 +5566,10 @@ function bindEvents() {
       }
       if (tab === "hinata-msg") {
         await syncHinataMessages();
+        return;
+      }
+      if (tab === "schedule") {
+        await syncLiveSchedule();
         return;
       }
       if (tab === "tiktok") {
@@ -6234,6 +6357,7 @@ function bindEvents() {
     renderMembers();
   }, 120);
   $("#memberFilterInput").addEventListener("input", (e) => onMemberFilterInput(e.target.value));
+  $("#memberSortSelect")?.addEventListener("change", () => renderMembers());
   $("#btnSyncMembers").addEventListener("click", async (e) => {
     const b = e.currentTarget;
     b.disabled = true;
@@ -6679,9 +6803,67 @@ async function loadHinataMessages() {
   renderHinataAuthStatus(res.status);
   const msgs = res.messages || [];
   if (!msgs.length) {
+    grid.className = "";
+    grid.style.cssText = "max-width:740px;margin:0 auto;display:flex;flex-direction:column;gap:14px;";
     grid.innerHTML = `<div class="empty-state">暂无消息记录。请先点击右上角「🔑 登录 / 更新凭证」，再点击「🔄 同步最新消息」。</div>`;
     return;
   }
+
+  if (_hmState.viewMode === "gallery") {
+    const mediaMsgs = msgs.filter((m) => (m.msg_type === "picture" || m.msg_type === "video") && m.local_file_path);
+    grid.className = "gallery-grid";
+    grid.style.cssText = "";
+    if (!mediaMsgs.length) {
+      grid.className = "";
+      grid.style.cssText = "max-width:740px;margin:0 auto;display:flex;flex-direction:column;gap:14px;";
+      grid.innerHTML = `<div class="empty-state">当前筛选下暂无图片或视频消息。</div>`;
+      return;
+    }
+    const hmPicItems = mediaMsgs
+      .filter((m) => m.msg_type === "picture")
+      .map((m) => ({
+        src: `/api/hinata-msg/media/${m.msg_id}`,
+        downloadUrl: `/api/hinata-msg/media/${m.msg_id}?download=1`,
+        localPath: m.local_file_path || "",
+        filename: `hinata_msg_${m.msg_id}.jpg`,
+        caption: `大野 愛実 MSG · ${formatHinataTime(m.published_at)}`,
+        msgId: String(m.msg_id),
+      }));
+    grid.innerHTML = mediaMsgs
+      .map((m, idx) => {
+        const isVid = m.msg_type === "video";
+        const thumbSrc = `/api/hinata-msg/media/${m.msg_id}?thumb=1`;
+        const tStr = formatHinataTime(m.published_at).slice(5, 16);
+        return `<div class="gal-card" data-hm-gal-idx="${idx}" data-hm-id="${m.msg_id}" data-hm-type="${esc(m.msg_type)}">
+          <img src="${thumbSrc}" ${idx < 6 ? 'loading="eager" fetchpriority="high"' : 'loading="lazy"'} decoding="async" alt="" />
+          ${isVid ? `<div class="tk-play-pill" style="pointer-events:none;">▶</div>` : ""}
+          <div class="gal-overlay">
+            <span>${isVid ? "🎬 视频" : "🖼️ 图片"}</span>
+            <span>${esc(tStr)}</span>
+          </div>
+        </div>`;
+      })
+      .join("");
+    const mediaMap = new Map(mediaMsgs.map((m) => [String(m.msg_id), m]));
+    grid.querySelectorAll(".gal-card").forEach((el) => {
+      el.addEventListener("click", () => {
+        const mid = el.dataset.hmId;
+        const m = mediaMap.get(mid);
+        if (!m) return;
+        if (m.msg_type === "video") {
+          const mediaUrl = `/api/hinata-msg/media/${m.msg_id}`;
+          openVideoPlayer(mediaUrl, `大野 愛実 MSG · ${formatHinataTime(m.published_at)}`, `${mediaUrl}?download=1`, m.local_file_path || "");
+        } else {
+          const pIdx = Math.max(0, hmPicItems.findIndex((it) => it.msgId === mid));
+          openLightbox(hmPicItems, pIdx);
+        }
+      });
+    });
+    return;
+  }
+
+  grid.className = "";
+  grid.style.cssText = "max-width:740px;margin:0 auto;display:flex;flex-direction:column;gap:14px;";
   const ohnoMember = (state.members || []).find(
     (mm) => mm.site_id === "hinatazaka46" && ((mm.name_ja || "").includes("大野") || (mm.name_zh || "").includes("大野"))
   );
@@ -6869,7 +7051,8 @@ async function loadMoreHinataMessages() {
       body: { group_id: 84, count: 200, incremental: false, backfill: true },
     });
     const fetched = Number(res.fetched || 0);
-    if (fetched === 0) {
+    const newCount = Number(res.new_count || 0);
+    if (fetched === 0 || (newCount === 0 && fetched <= 5)) {
       _hmState.noMore = true;
       if (btn) btn.textContent = "已加载全部历史消息";
     } else {
@@ -6914,6 +7097,14 @@ $("#hmTypeFilters")?.querySelectorAll("[data-type]").forEach((btn) => {
     $("#hmTypeFilters").querySelectorAll("[data-type]").forEach((b) => b.classList.remove("active"));
     btn.classList.add("active");
     _hmState.msgType = btn.dataset.type || "";
+    loadHinataMessages().catch(() => {});
+  });
+});
+$("#hmViewSwitch")?.querySelectorAll("[data-view]").forEach((btn) => {
+  btn.addEventListener("click", () => {
+    $("#hmViewSwitch").querySelectorAll("[data-view]").forEach((b) => b.classList.remove("active"));
+    btn.classList.add("active");
+    _hmState.viewMode = btn.dataset.view || "chat";
     loadHinataMessages().catch(() => {});
   });
 });
@@ -7039,6 +7230,7 @@ function renderStatsDashboard(data) {
       </div>
     </div>`;
 
+  const risk = data.risk_control || { total: 0, today: 0, by_platform: {}, by_kind: {}, recent: [] };
   const kpis = [
     { icon: "📝", label: "官方博客", value: `${ov.blog_posts || 0} 篇`, sub: `已存原图 ${ov.blog_images || 0} 张`, accent: "#ec4899" },
     { icon: "📷", label: "Instagram", value: `${ov.ig_posts || 0} 帖`, sub: `快拍 ${ov.ig_stories || 0} · 媒体 ${ov.ig_images || 0}`, accent: "#8b5cf6" },
@@ -7046,6 +7238,7 @@ function renderStatsDashboard(data) {
     { icon: "📺", label: "YouTube", value: `${ov.youtube_videos || 0} 条`, sub: "官方频道视频记录", accent: "#ef4444" },
     { icon: "💬", label: "日向坂 MSG", value: `${ov.hinata_msg_total || 0} 条`, sub: `日均 ${msgIns.avg_per_day || 0} 条 · 译 ${ov.hinata_msg_translated || 0}`, accent: "#0ea5e9" },
     { icon: "💾", label: "本地存档空间", value: formatBytes(st.total_bytes || 0), sub: `共 ${st.total_files || 0} 个本地文件`, accent: "#10b981" },
+    { icon: "🛡️", label: "后台风控拦截", value: `今日 ${risk.today || 0} 次`, sub: `累计 ${risk.total || 0} 次${risk.last_at ? " · 最近 " + risk.last_at.slice(5, 16) : ""}`, accent: "#f59e0b" },
   ];
 
   const kpiHtml = `
@@ -7131,9 +7324,40 @@ function renderStatsDashboard(data) {
     })
     .join("");
 
+  const platLabels = { instagram: "IG", tiktok: "TikTok", hinata_msg: "MSG", blog: "博客", x: "X" };
+  const kindLabels = { "429": "429 限流", auth_expired: "凭证失效", fallback: "回退镜像", blocked: "风控拦截" };
+  const riskPlatTags = Object.entries(risk.by_platform || {})
+    .map(([k, v]) => `<span class="badge">${esc(platLabels[k] || k)} ${v} 次</span>`)
+    .join(" ");
+  const riskKindTags = Object.entries(risk.by_kind || {})
+    .map(([k, v]) => `<span class="badge" style="background:rgba(245,158,11,0.16);color:#d97706;">${esc(kindLabels[k] || k)} ${v} 次</span>`)
+    .join(" ");
+  const riskRecentRows = (risk.recent || [])
+    .slice(0, 8)
+    .map(
+      (ev) => `<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;padding:5px 0;border-bottom:1px solid rgba(128,128,128,0.12);font-size:12px;">
+        <span style="min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;"><b>[${esc(platLabels[ev.platform] || ev.platform)}]</b> ${esc(kindLabels[ev.kind] || ev.kind)} · ${esc(ev.detail || "")}</span>
+        <span class="stat-text" style="flex-shrink:0;">${esc((ev.at || "").slice(5, 16))}</span>
+      </div>`
+    )
+    .join("");
+  const riskHtml = `
+    <div class="blog-card" style="padding:14px 16px;margin-bottom:14px;border-left:4px solid #f59e0b;">
+      <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:8px;">
+        <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+          <strong style="font-size:14.5px;">🛡️ 后台风控与限流统计</strong>
+          <span class="badge" style="background:rgba(245,158,11,0.18);color:#d97706;">今日 ${risk.today || 0} 次 · 累计 ${risk.total || 0} 次</span>
+          ${riskPlatTags} ${riskKindTags}
+        </div>
+        <button type="button" class="ghost-btn small" id="btnResetRiskStats">清零统计</button>
+      </div>
+      ${riskRecentRows ? `<div>${riskRecentRows}</div>` : `<div class="stat-text" style="font-size:12.5px;">暂无风控/限流记录，所有平台运行正常。</div>`}
+    </div>`;
+
   root.innerHTML = `
     ${pulseHtml}
     ${kpiHtml}
+    ${riskHtml}
 
     <div class="stats-section-head">
       <h2>🕒 一、时间规律与活跃热力图（日本时间 JST）</h2>
@@ -7272,6 +7496,16 @@ function renderStatsDashboard(data) {
       </table>
     </div>
   `;
+
+  root.querySelector("#btnResetRiskStats")?.addEventListener("click", async () => {
+    try {
+      await api("/api/risk-stats/reset", { method: "POST", body: {} });
+      toast("已清零风控统计", "ok");
+      loadStatsDashboard();
+    } catch (err) {
+      toast(`清零失败：${err.message}`, "err");
+    }
+  });
 
   if (typeof echarts === "undefined") return;
   const isDark = document.documentElement.dataset.theme === "dark";
@@ -7770,3 +8004,266 @@ async function loadAuthOverview() {
 }
 
 $("#btnRefreshAuthOverview")?.addEventListener("click", () => loadAuthOverview().catch(() => {}));
+
+// ---- Official Live & Event Schedule Tab ----
+const _schedState = {
+  site: "",
+  cat: "PRIMARY",
+  events: [],
+  today: new Date().toISOString().slice(0, 10),
+  syncedAt: "",
+  fcInstance: null,
+};
+
+let _fcPromise = null;
+function ensureFullCalendarLoaded() {
+  if (typeof FullCalendar !== "undefined") return Promise.resolve();
+  if (_fcPromise) return _fcPromise;
+  _fcPromise = new Promise((resolve, reject) => {
+    const s = document.createElement("script");
+    s.src = "/static/fullcalendar.min.js";
+    s.async = true;
+    s.onload = () => resolve();
+    s.onerror = () => {
+      _fcPromise = null;
+      reject(new Error("FullCalendar 加载失败"));
+    };
+    document.head.appendChild(s);
+  });
+  return _fcPromise;
+}
+
+const _SCHED_PRIMARY_CATS = new Set(["LIVE", "EVENT"]);
+const _SCHED_CAT_META = {
+  LIVE: { label: "🎤 LIVE", primary: true },
+  EVENT: { label: "🤝 活动", primary: true },
+  TV: { label: "📺 TV", primary: false },
+  RADIO: { label: "📻 广播", primary: false },
+  MAGAZINE: { label: "📖 杂志", primary: false },
+  RELEASE: { label: "💿 发行", primary: false },
+  BIRTHDAY: { label: "🎂 生日", primary: false },
+  WEB: { label: "🌐 WEB", primary: false },
+  OTHER: { label: "📌 通告", primary: false },
+};
+const _SCHED_SITE_COLORS = {
+  sakurazaka46: { bg: "#e8799c", softBg: "rgba(232,121,156,0.18)", softText: "#be185d" },
+  hinatazaka46: { bg: "#0ea5e9", softBg: "rgba(14,165,233,0.16)", softText: "#0369a1" },
+  nogizaka46: { bg: "#8b5cf6", softBg: "rgba(139,92,246,0.16)", softText: "#6d28d9" },
+  bokuao: { bg: "#2563eb", softBg: "rgba(37,99,235,0.16)", softText: "#1d4ed8" },
+};
+
+function _schedCountdownBadge(eventDate, todayStr) {
+  const t0 = new Date(`${todayStr}T00:00:00`);
+  const t1 = new Date(`${eventDate}T00:00:00`);
+  const diff = Math.round((t1 - t0) / 86400000);
+  if (diff === 0) return `<span class="sched-countdown today">🔥 今天开演</span>`;
+  if (diff === 1) return `<span class="sched-countdown today">⚡ 明天</span>`;
+  if (diff > 1) return `<span class="sched-countdown">还有 ${diff} 天</span>`;
+  return `<span class="sched-countdown past">已结束 (${Math.abs(diff)} 天前)</span>`;
+}
+
+function openScheduleEventModal(ev) {
+  if (!ev || !$("#modalTitle") || !$("#postModal")) return;
+  const c = (ev.category || "LIVE").toUpperCase();
+  const meta = _SCHED_CAT_META[c] || _SCHED_CAT_META.OTHER;
+  const timeStr = [ev.open_time ? `開場 ${ev.open_time}` : "", ev.start_time ? `開演 ${ev.start_time}` : ""].filter(Boolean).join(" / ");
+  $("#modalTitle").textContent = ev.title || "活动详情";
+  $("#modalMeta").innerHTML = `${siteBadge(ev.site_id)} <span class="badge">${esc(meta.label)}</span> ${_schedCountdownBadge(ev.event_date, _schedState.today)} · 📅 ${esc(ev.event_date)} (${esc(ev.weekday || "")})`;
+  $("#modalBody").innerHTML = `
+    <div style="display:flex;flex-direction:column;gap:10px;padding:6px 0;">
+      ${ev.venue ? `<div><strong>📍 会场：</strong>${esc(ev.area ? `${ev.area} · ` : "")}${esc(ev.venue)}</div>` : ""}
+      ${timeStr ? `<div><strong>🕒 时间：</strong>${esc(timeStr)}</div>` : ""}
+      ${ev.url ? `<div style="margin-top:6px;"><a class="primary-btn" href="${safeHref(ev.url)}" target="_blank" rel="noopener">🔗 打开官网活动页面</a></div>` : ""}
+    </div>`;
+  $("#postModal").classList.remove("hidden");
+}
+
+function renderLiveSchedule() {
+  const hero = $("#schedHeroWrap");
+  const calEl = $("#schedCalendarRoot");
+  const sum = $("#schedSummaryBar");
+  if (!hero || !calEl) return;
+  const allEvents = _schedState.events || [];
+  const todayStr = _schedState.today || new Date().toISOString().slice(0, 10);
+
+  const catMode = _schedState.cat || "PRIMARY";
+  const events = allEvents.filter((ev) => {
+    const c = (ev.category || "LIVE").toUpperCase();
+    if (catMode === "PRIMARY") return _SCHED_PRIMARY_CATS.has(c);
+    if (catMode === "ALL") return true;
+    return c === catMode;
+  });
+
+  if (sum) {
+    const upPrimary = allEvents.filter((e) => e.event_date >= todayStr && _SCHED_PRIMARY_CATS.has((e.category || "").toUpperCase())).length;
+    const upSec = allEvents.filter((e) => e.event_date >= todayStr && !_SCHED_PRIMARY_CATS.has((e.category || "").toUpperCase())).length;
+    sum.textContent = `当前筛选共 ${events.length} 条日程（即将举行：Live/活动 ${upPrimary} 场 · 通告 ${upSec} 条）${_schedState.syncedAt ? ` · 上次官网同步：${_schedState.syncedAt}` : ""}`;
+  }
+
+  // Deduplicate upcoming hero cards by (site_id + title) so multi-day tours show date range cleanly
+  const groupedUpcoming = [];
+  const seenTour = new Map();
+  allEvents
+    .filter((e) => e.event_date >= todayStr && _SCHED_PRIMARY_CATS.has((e.category || "").toUpperCase()))
+    .forEach((ev) => {
+      const k = `${ev.site_id}:${ev.title}`;
+      if (!seenTour.has(k)) {
+        const entry = { ...ev, end_date: ev.event_date, count: 1 };
+        seenTour.set(k, entry);
+        groupedUpcoming.push(entry);
+      } else {
+        const entry = seenTour.get(k);
+        if (ev.event_date > entry.end_date) entry.end_date = ev.event_date;
+        entry.count += 1;
+      }
+    });
+
+  hero.innerHTML = groupedUpcoming.slice(0, 4)
+    .map((ev) => {
+      const dateRange = ev.end_date !== ev.event_date ? `${ev.event_date} ~ ${ev.end_date.slice(5)} (${ev.count} 场)` : `${ev.event_date} (${ev.weekday || ""})`;
+      const timeStr = [ev.open_time ? `開場 ${ev.open_time}` : "", ev.start_time ? `開演 ${ev.start_time}` : ""].filter(Boolean).join(" / ");
+      return `<div class="sched-hero-card site-${esc(ev.site_id)}">
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;">
+          <div style="display:flex;gap:5px;align-items:center;">${siteBadge(ev.site_id)}<span class="badge">${esc(ev.category || "LIVE")}</span></div>
+          ${_schedCountdownBadge(ev.event_date, todayStr)}
+        </div>
+        <div style="font-size:14.5px;font-weight:700;line-height:1.35;">${esc(ev.title)}</div>
+        <div class="stat-text" style="font-size:12.5px;">📅 ${esc(dateRange)}${timeStr ? ` · 🕒 ${esc(timeStr)}` : ""}</div>
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-top:auto;padding-top:4px;">
+          <span class="stat-text" style="font-size:12px;">${ev.venue ? `📍 ${esc(ev.area ? `${ev.area} · ` : "")}${esc(ev.venue)}` : ""}</span>
+          ${ev.url ? `<a class="ghost-btn small" href="${safeHref(ev.url)}" target="_blank" rel="noopener">官网</a>` : ""}
+        </div>
+      </div>`;
+    })
+    .join("");
+
+  if (typeof FullCalendar === "undefined") {
+    calEl.innerHTML = `<div class="empty-state">日历组件加载中...</div>`;
+    return;
+  }
+
+  const fcEvents = events.map((ev) => {
+    const c = (ev.category || "LIVE").toUpperCase();
+    const isPrim = _SCHED_PRIMARY_CATS.has(c);
+    const col = _SCHED_SITE_COLORS[ev.site_id] || _SCHED_SITE_COLORS.sakurazaka46;
+    const prefix = isPrim ? `${siteLabel(ev.site_id).slice(0, 2)}` : `${(_SCHED_CAT_META[c] || _SCHED_CAT_META.OTHER).label.split(" ")[0]} ${siteLabel(ev.site_id).slice(0, 2)}`;
+    const isDark = document.documentElement.dataset.theme === "dark";
+    return {
+      id: ev.event_id,
+      title: `[${prefix}] ${ev.title}`,
+      start: ev.start_time ? `${ev.event_date}T${ev.start_time}:00` : ev.event_date,
+      allDay: !ev.start_time,
+      backgroundColor: isPrim ? col.bg : col.softBg,
+      borderColor: isPrim ? col.bg : "transparent",
+      textColor: isPrim ? "#ffffff" : isDark ? "#e2e8f0" : col.softText,
+      classNames: isPrim ? ["is-primary-ev"] : ["is-secondary-ev"],
+      extendedProps: { rawEvent: ev },
+    };
+  });
+
+  if (_schedState.fcInstance) {
+    _schedState.fcInstance.removeAllEvents();
+    _schedState.fcInstance.addEventSource(fcEvents);
+    _schedState.fcInstance.updateSize();
+    return;
+  }
+
+  const isMobile = window.innerWidth < 720;
+  const fc = new FullCalendar.Calendar(calEl, {
+    initialView: isMobile ? "listMonth" : "dayGridMonth",
+    locale: "zh-cn",
+    firstDay: 1,
+    height: "auto",
+    eventDisplay: "block",
+    dayMaxEvents: 4,
+    moreLinkText: (n) => `+${n} 项`,
+    noEventsText: "当前月份暂无匹配的日程",
+    buttonText: { today: "今天", month: "月历", week: "周", list: "日程列表" },
+    headerToolbar: {
+      left: "prev,next today",
+      center: "title",
+      right: "dayGridMonth,dayGridWeek,listMonth",
+    },
+    events: fcEvents,
+    eventTimeFormat: { hour: "2-digit", minute: "2-digit", hour12: false },
+    eventContent: (arg) => {
+      const ev = arg.event.extendedProps?.rawEvent;
+      if (!ev) return true;
+      if (arg.view.type.startsWith("list")) {
+        const venue = ev.venue ? ` · 📍 ${ev.area ? ev.area + " " : ""}${ev.venue}` : "";
+        return { html: `<span><strong>${esc(arg.event.title)}</strong><span class="stat-text" style="margin-left:6px;font-size:12px;">${esc(venue)}</span></span>` };
+      }
+      const tm = arg.timeText ? `<span style="opacity:0.9;margin-right:3px;">${esc(arg.timeText)}</span>` : "";
+      return { html: `<div style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${tm}${esc(arg.event.title)}</div>` };
+    },
+    eventClick: (info) => {
+      info.jsEvent.preventDefault();
+      openScheduleEventModal(info.event.extendedProps?.rawEvent);
+    },
+  });
+  fc.render();
+  _schedState.fcInstance = fc;
+}
+
+async function loadLiveSchedule() {
+  const calEl = $("#schedCalendarRoot");
+  if (calEl && !_schedState.events.length) {
+    calEl.innerHTML = `<div class="empty-state">正在加载日历组件与官网日程...</div>`;
+  }
+  const qs = new URLSearchParams({ include_past: "1" });
+  if (_schedState.site) qs.set("site_id", _schedState.site);
+  const [data] = await Promise.all([
+    api(`/api/live-events?${qs.toString()}`),
+    ensureFullCalendarLoaded().catch(() => {}),
+  ]);
+  _schedState.events = data.events || [];
+  _schedState.today = data.today || _schedState.today;
+  _schedState.syncedAt = data.synced_at || "";
+  renderLiveSchedule();
+}
+
+async function syncLiveSchedule() {
+  const btn = $("#btnSyncSchedule");
+  if (btn) {
+    btn.disabled = true;
+    btn.textContent = "同步官网中...";
+  }
+  try {
+    const res = await api("/api/live-events/sync", {
+      method: "POST",
+      body: { site_id: _schedState.site || null },
+    });
+    const errs = Array.isArray(res.errors) ? res.errors.filter(Boolean) : [];
+    if (errs.length) {
+      toast(`已同步 ${res.count || 0} 条日程，部分站点提示：${errs.join("；")}`, "err");
+    } else {
+      toast(`官网日程同步完成：共收录 ${res.count || 0} 场 Live/通告`, "ok");
+    }
+    await loadLiveSchedule();
+  } catch (err) {
+    toast(`同步日程失败：${err.message}`, "err");
+  } finally {
+    if (btn) {
+      btn.disabled = false;
+      btn.textContent = "🔄 同步官网日程";
+    }
+  }
+}
+
+$("#btnSyncSchedule")?.addEventListener("click", syncLiveSchedule);
+$("#schedSiteFilters")?.querySelectorAll("[data-site]").forEach((btn) => {
+  btn.addEventListener("click", () => {
+    $("#schedSiteFilters").querySelectorAll("[data-site]").forEach((b) => b.classList.remove("active"));
+    btn.classList.add("active");
+    _schedState.site = btn.dataset.site || "";
+    loadLiveSchedule().catch(() => {});
+  });
+});
+$("#schedCatFilters")?.querySelectorAll("[data-cat]").forEach((btn) => {
+  btn.addEventListener("click", () => {
+    $("#schedCatFilters").querySelectorAll("[data-cat]").forEach((b) => b.classList.remove("active"));
+    btn.classList.add("active");
+    _schedState.cat = btn.dataset.cat || "PRIMARY";
+    renderLiveSchedule();
+  });
+});

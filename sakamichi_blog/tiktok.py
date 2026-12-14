@@ -248,6 +248,14 @@ class TikTokClient:
             if self.tiktok_auth_file.exists():
                 self.tiktok_auth_file.unlink(missing_ok=True)
 
+    def _emit_risk(self, kind: str, detail: str = "") -> None:
+        cb = getattr(self, "_risk_cb", None)
+        if cb:
+            try:
+                cb("tiktok", kind, detail)
+            except Exception:
+                pass
+
     def tiktok_auth_status(self) -> dict[str, Any]:
         auth = self.load_tiktok_auth()
         has_sess = bool(auth.get("has_session"))
@@ -301,6 +309,7 @@ class TikTokClient:
                         return True
                     auth["expired"] = True
                     self.save_tiktok_auth(auth)
+                    self._emit_risk("auth_expired", "TikTok 登录凭证已失效")
                     return False
                 finally:
                     try:
@@ -465,6 +474,7 @@ class TikTokClient:
                             elif not alive and not auth.get("expired"):
                                 auth["expired"] = True
                                 self.save_tiktok_auth(auth)
+                                self._emit_risk("auth_expired", "TikTok 登录凭证已失效")
                     except Exception:
                         pass
                 finally:
@@ -541,6 +551,7 @@ class TikTokClient:
             try:
                 resp = self.http._get_session(url).post(url, data=data, headers=headers, timeout=timeout)
                 if resp.status_code == 429:
+                    self._emit_risk("429", f"TikTok 镜像接口返回 HTTP 429")
                     backoff = 2.5 * attempt
                     logger.warning("Rate limited (429) from %s; waiting %.1fs...", url, backoff)
                     time.sleep(backoff)
@@ -634,9 +645,11 @@ class TikTokClient:
                     logger.info("TikTok @%s: official Playwright fetch returned %d video(s)", handle, len(direct_vids))
                     return direct_vids
                 self._tk_direct_down_until = time.monotonic() + 120.0
+                self._emit_risk("fallback", f"TikTok @{handle} 官方接口未返回视频")
                 self._last_fallback_warning = "TikTok 官方接口未返回视频（可能需重新登录或受限），已自动回退镜像源"
             except Exception as exc:
                 self._tk_direct_down_until = time.monotonic() + 120.0
+                self._emit_risk("fallback", f"TikTok @{handle} 官方接口受限: {exc}")
                 self._last_fallback_warning = f"TikTok 官方接口受限（{exc}），已自动回退镜像源"
                 logger.warning("TikTok official Playwright fetch failed for @%s (falling back to savetikpro): %s", handle, exc)
         cursor = ""

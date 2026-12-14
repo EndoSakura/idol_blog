@@ -32,6 +32,11 @@ class MemberInfo:
     aliases: list[str] = field(default_factory=list)
     starred: bool = False
     is_active: bool = True
+    birthday: str = ""
+    height_cm: float = 0.0
+    blood_type: str = ""
+    birthplace: str = ""
+    constellation: str = ""
 
     @property
     def member_key(self) -> str:

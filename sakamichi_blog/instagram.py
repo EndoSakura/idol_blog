@@ -444,6 +444,265 @@ class InstagramClient:
         finally:
             self._ig_login_lock.release()
 
+    def _graphql_media_to_igpost(
+        self,
+        m: dict[str, Any],
+        *,
+        site_id: str,
+        member_id: str = "",
+        member_name_ja: str = "",
+        member_name_zh: str = "",
+        fallback_handle: str = "",
+    ) -> IgPost | None:
+        if not isinstance(m, dict):
+            return None
+        user = m.get("user") or {}
+        uname = clean_ig_handle(str(user.get("username") or fallback_handle or ""))
+        sc = normalize_ig_shortcode(str(m.get("code") or m.get("pk") or ""))
+        if not sc or not uname:
+            return None
+        full_name = str(user.get("full_name") or "").strip() or f"@{uname}"
+        cap_obj = m.get("caption") or {}
+        caption = str(cap_obj.get("text") or "").strip() if isinstance(cap_obj, dict) else ""
+        published_at = normalize_ig_datetime(m.get("taken_at"))
+
+        def _best_img(obj: dict[str, Any]) -> str:
+            cands = ((obj.get("image_versions2") or {}).get("candidates")) or []
+            if cands and isinstance(cands[0], dict):
+                return str(cands[0].get("url") or "").strip()
+            return ""
+
+        def _best_vid(obj: dict[str, Any]) -> str:
+            vids = obj.get("video_versions") or []
+            if vids and isinstance(vids[0], dict):
+                return str(vids[0].get("url") or "").strip()
+            return ""
+
+        carousel = m.get("carousel_media") or []
+        media_items: list[IgImageItem] = []
+        image_urls: list[str] = []
+        video_count = 0
+        cover_url = _best_img(m)
+        video_url = _best_vid(m)
+
+        if carousel and isinstance(carousel, list):
+            post_type = "carousel"
+            for cm in carousel:
+                if not isinstance(cm, dict):
+                    continue
+                iu = _best_img(cm)
+                vu = _best_vid(cm)
+                is_v = bool(vu or cm.get("media_type") == 2)
+                if iu or vu:
+                    image_urls.append(iu)
+                    if is_v:
+                        video_count += 1
+                        if not video_url and vu:
+                            video_url = vu
+                    media_items.append(
+                        IgImageItem(
+                            site_id=site_id,
+                            shortcode=sc,
+                            idx=len(image_urls),
+                            url=iu,
+                            is_video=is_v,
+                            video_url=vu,
+                        )
+                    )
+            if not cover_url and image_urls:
+                cover_url = image_urls[0]
+        else:
+            is_v = bool(video_url or m.get("media_type") == 2)
+            post_type = "video" if is_v else "image"
+            if is_v:
+                video_count = 1
+            if cover_url or video_url:
+                image_urls = [cover_url] if cover_url else []
+                media_items = [
+                    IgImageItem(
+                        site_id=site_id,
+                        shortcode=sc,
+                        idx=1,
+                        url=cover_url,
+                        is_video=is_v,
+                        video_url=video_url,
+                    )
+                ]
+
+        return IgPost(
+            site_id=site_id,
+            shortcode=sc,
+            handle=uname,
+            url=f"https://www.instagram.com/p/{sc}/",
+            post_type=post_type,
+            caption=caption,
+            published_at=published_at,
+            member_id=member_id or uname,
+            member_name_ja=member_name_ja or full_name,
+            member_name_zh=member_name_zh or full_name,
+            cover_url=cover_url,
+            video_url=video_url,
+            image_urls=image_urls,
+            images=media_items,
+            video_count=video_count,
+            likes_count=int(m.get("like_count") or 0),
+            comments_count=int(m.get("comment_count") or 0),
+        )
+
+    def fetch_profiles_via_playwright(
+        self,
+        targets_meta: list[dict[str, str]],
+        stop_event: threading.Event | None = None,
+        on_member: Any = None,
+    ) -> dict[str, list[IgPost]]:
+        """Batch-fetch real-time member IG timelines in ONE headless WebView session via GraphQL interception."""
+        auth = self.load_ig_auth()
+        if not auth.get("ds_user_id") or auth.get("expired"):
+            return {}
+        clean_targets: list[dict[str, str]] = []
+        meta_by_handle: dict[str, dict[str, str]] = {}
+        for t in targets_meta:
+            h = clean_ig_handle(t.get("handle") or "")
+            if not h or h.lower() in meta_by_handle:
+                continue
+            item = {**t, "handle": h}
+            meta_by_handle[h.lower()] = item
+            clean_targets.append(item)
+        if not clean_targets:
+            return {}
+        if not self._ig_login_lock.acquire(blocking=False):
+            return {}
+
+        posts_by_handle: dict[str, list[IgPost]] = {}
+        seen_by_handle: dict[str, set[str]] = {}
+        current_handle = ""
+
+        def _on_resp(r: Any) -> None:
+            url = r.url or ""
+            if "/api/graphql" not in url and "/graphql/query" not in url:
+                return
+            try:
+                j = r.json()
+                conn = (j.get("data") or {}).get("xdt_api__v1__feed__user_timeline_graphql_connection") or {}
+                edges = conn.get("edges") or []
+                if not edges:
+                    return
+                for edge in edges:
+                    node = edge.get("node") if isinstance(edge, dict) else None
+                    if not isinstance(node, dict):
+                        continue
+                    uname = clean_ig_handle(str(((node.get("user") or {}).get("username")) or current_handle or ""))
+                    if not uname:
+                        continue
+                    hl = uname.lower()
+                    meta = meta_by_handle.get(hl) or meta_by_handle.get(current_handle.lower(), {})
+                    post = self._graphql_media_to_igpost(
+                        node,
+                        site_id=meta.get("site_id") or "sakurazaka46",
+                        member_id=meta.get("member_id") or "",
+                        member_name_ja=meta.get("member_name_ja") or "",
+                        member_name_zh=meta.get("member_name_zh") or "",
+                        fallback_handle=uname,
+                    )
+                    if post is None:
+                        continue
+                    key = hl if hl in meta_by_handle else current_handle.lower()
+                    if not key:
+                        key = hl
+                    s_codes = seen_by_handle.setdefault(key, set())
+                    if post.shortcode not in s_codes:
+                        s_codes.add(post.shortcode)
+                        posts_by_handle.setdefault(key, []).append(post)
+            except Exception:
+                pass
+
+        try:
+            from playwright.sync_api import sync_playwright
+
+            proxy_url = str(self.config.get("http_proxy", default="") or "").strip()
+            with sync_playwright() as p:
+                context = None
+                for ch in ("msedge", "chrome", None):
+                    try:
+                        kwargs: dict[str, Any] = {
+                            "user_data_dir": str(self.ig_profile_dir),
+                            "headless": True,
+                            "args": ["--disable-blink-features=AutomationControlled"],
+                        }
+                        if ch:
+                            kwargs["channel"] = ch
+                        if proxy_url:
+                            kwargs["proxy"] = {"server": proxy_url}
+                        context = p.chromium.launch_persistent_context(**kwargs)
+                        break
+                    except Exception:
+                        continue
+                if context is None:
+                    return {}
+                try:
+                    page = context.pages[0] if context.pages else context.new_page()
+                    page.route(
+                        "**/*",
+                        lambda route: route.abort()
+                        if route.request.resource_type in ("image", "media", "font")
+                        else route.continue_(),
+                    )
+                    page.on("response", _on_resp)
+                    for idx_t, tgt in enumerate(clean_targets):
+                        if stop_event is not None and stop_event.is_set():
+                            break
+                        current_handle = tgt["handle"]
+                        hl = current_handle.lower()
+                        try:
+                            page.goto(
+                                f"https://www.instagram.com/{current_handle}/",
+                                wait_until="domcontentloaded",
+                                timeout=20000,
+                            )
+                            for _ in range(25):
+                                if hl in posts_by_handle:
+                                    break
+                                if stop_event is not None and stop_event.is_set():
+                                    break
+                                page.wait_for_timeout(180)
+                        except Exception as exc:
+                            logger.debug("IG WebView profile visit failed for @%s: %s", current_handle, exc)
+                        if on_member is not None:
+                            try:
+                                on_member(idx_t + 1, len(clean_targets), tgt, posts_by_handle.get(hl, []))
+                            except Exception:
+                                pass
+                        page.wait_for_timeout(200)
+
+                    # Refresh cookie state while browser is open
+                    try:
+                        cks = context.cookies(["https://www.instagram.com"])
+                        ck_map = {c.get("name"): c.get("value") for c in cks if c.get("name") and c.get("value")}
+                        if ck_map.get("sessionid") and ck_map.get("ds_user_id"):
+                            auth["cookie_header"] = "; ".join(f"{k}={v}" for k, v in ck_map.items())
+                            if ck_map.get("csrftoken"):
+                                auth["csrftoken"] = ck_map["csrftoken"]
+                            auth["updated_at"] = time.strftime("%Y-%m-%d %H:%M:%S")
+                            auth["expired"] = False
+                            self.save_ig_auth(auth)
+                        elif auth.get("ds_user_id"):
+                            self.mark_ig_auth_expired()
+                    except Exception:
+                        pass
+                finally:
+                    try:
+                        context.close()
+                    except Exception:
+                        pass
+        except Exception as exc:
+            logger.warning("IG batch WebView fetch failed: %s", exc)
+        finally:
+            self._ig_login_lock.release()
+
+        for plist in posts_by_handle.values():
+            plist.sort(key=lambda x: (x.published_at or "", x.shortcode), reverse=True)
+        return posts_by_handle
+
     def fetch_following_feed_posts(self, scroll_rounds: int = 3) -> list[IgPost]:
         """Capture latest posts from the logged-in user's Instagram Following feed via headless Playwright."""
         auth = self.load_ig_auth()
@@ -520,98 +779,9 @@ class InstagramClient:
 
         posts: list[IgPost] = []
         for m in raw_medias:
-            user = m.get("user") or {}
-            uname = clean_ig_handle(str(user.get("username") or ""))
-            full_name = str(user.get("full_name") or "").strip() or f"@{uname}"
-            sc = normalize_ig_shortcode(str(m.get("code") or m.get("pk") or ""))
-            cap_obj = m.get("caption") or {}
-            caption = str(cap_obj.get("text") or "").strip() if isinstance(cap_obj, dict) else ""
-            published_at = normalize_ig_datetime(m.get("taken_at"))
-
-            def _best_img(obj: dict[str, Any]) -> str:
-                cands = ((obj.get("image_versions2") or {}).get("candidates")) or []
-                if cands and isinstance(cands[0], dict):
-                    return str(cands[0].get("url") or "").strip()
-                return ""
-
-            def _best_vid(obj: dict[str, Any]) -> str:
-                vids = obj.get("video_versions") or []
-                if vids and isinstance(vids[0], dict):
-                    return str(vids[0].get("url") or "").strip()
-                return ""
-
-            carousel = m.get("carousel_media") or []
-            media_items: list[IgImageItem] = []
-            image_urls: list[str] = []
-            video_count = 0
-            cover_url = _best_img(m)
-            video_url = _best_vid(m)
-
-            if carousel and isinstance(carousel, list):
-                post_type = "carousel"
-                for cm in carousel:
-                    if not isinstance(cm, dict):
-                        continue
-                    iu = _best_img(cm)
-                    vu = _best_vid(cm)
-                    is_v = bool(vu or cm.get("media_type") == 2)
-                    if iu or vu:
-                        image_urls.append(iu)
-                        if is_v:
-                            video_count += 1
-                            if not video_url and vu:
-                                video_url = vu
-                        media_items.append(
-                            IgImageItem(
-                                site_id="following",
-                                shortcode=sc,
-                                idx=len(image_urls),
-                                url=iu,
-                                is_video=is_v,
-                                video_url=vu,
-                            )
-                        )
-                if not cover_url and image_urls:
-                    cover_url = image_urls[0]
-            else:
-                is_v = bool(video_url or m.get("media_type") == 2)
-                post_type = "video" if is_v else "image"
-                if is_v:
-                    video_count = 1
-                if cover_url or video_url:
-                    image_urls = [cover_url] if cover_url else []
-                    media_items = [
-                        IgImageItem(
-                            site_id="following",
-                            shortcode=sc,
-                            idx=1,
-                            url=cover_url,
-                            is_video=is_v,
-                            video_url=video_url,
-                        )
-                    ]
-
-            posts.append(
-                IgPost(
-                    site_id="following",
-                    shortcode=sc,
-                    handle=uname,
-                    url=f"https://www.instagram.com/p/{sc}/",
-                    post_type=post_type,
-                    caption=caption,
-                    published_at=published_at,
-                    member_id=uname,
-                    member_name_ja=full_name,
-                    member_name_zh=full_name,
-                    cover_url=cover_url,
-                    video_url=video_url,
-                    image_urls=image_urls,
-                    images=media_items,
-                    video_count=video_count,
-                    likes_count=int(m.get("like_count") or 0),
-                    comments_count=int(m.get("comment_count") or 0),
-                )
-            )
+            post = self._graphql_media_to_igpost(m, site_id="following")
+            if post is not None:
+                posts.append(post)
         posts.sort(key=lambda x: x.published_at or "", reverse=True)
         return posts
 
@@ -635,11 +805,20 @@ class InstagramClient:
             if self.ig_auth_file.exists():
                 self.ig_auth_file.unlink(missing_ok=True)
 
+    def _emit_risk(self, kind: str, detail: str = "") -> None:
+        cb = getattr(self, "_risk_cb", None)
+        if cb:
+            try:
+                cb("instagram", kind, detail)
+            except Exception:
+                pass
+
     def mark_ig_auth_expired(self) -> None:
         auth = self.load_ig_auth()
         if auth:
             auth["expired"] = True
             self.save_ig_auth(auth)
+        self._emit_risk("auth_expired", "Instagram 登录凭证已失效")
 
     def ig_auth_status(self) -> dict[str, Any]:
         auth = self.load_ig_auth()
@@ -884,6 +1063,99 @@ class InstagramClient:
                 found[key] = handle
         return found
 
+    @staticmethod
+    def extract_profile_details(html: str) -> dict[str, Any]:
+        """Extract birthday (YYYY-MM-DD), height_cm, blood_type, birthplace, constellation from official profile HTML."""
+        out: dict[str, Any] = {}
+        if not html:
+            return out
+        from .html_dom import parse_html
+
+        doc = parse_html(html)
+        pairs: list[tuple[str, str]] = []
+        # 1. <dt>label</dt><dd>val</dd> (Sakurazaka46)
+        dts = doc.find_all("dt")
+        for dt in dts:
+            k = re.sub(r"\s+", "", dt.get_text())
+            if dt.parent:
+                # find next dd sibling
+                found_dt = False
+                for ch in dt.parent.children:
+                    if ch is dt:
+                        found_dt = True
+                    elif found_dt and getattr(ch, "tag", "") == "dd":
+                        pairs.append((k, re.sub(r"\s+", " ", ch.get_text(" ", strip=True))))
+                        break
+        # 2. <td class="c-member__info-td__name">label</td><td>val</td> (Hinatazaka46)
+        for tr in doc.find_all("tr"):
+            tds = tr.find_all("td")
+            if len(tds) >= 2:
+                pairs.append((re.sub(r"\s+", "", tds[0].get_text()), re.sub(r"\s+", " ", tds[1].get_text(" ", strip=True))))
+        # 3. <li><span class="data">label</span>val</li> (Bokuao)
+        for li in doc.find_all("li"):
+            sp = li.find("span", class_="data")
+            if sp:
+                k = re.sub(r"\s+", "", sp.get_text())
+                full = re.sub(r"\s+", " ", li.get_text(" ", strip=True))
+                v = full.removeprefix(sp.get_text(" ", strip=True)).strip()
+                pairs.append((k, v))
+
+        for k, v in pairs:
+            if not v or v in ("-", "―", "非公開"):
+                continue
+            if "生年月日" in k and "birthday" not in out:
+                m_bd = re.search(r"(19\d{2}|20\d{2})\s*[年./-]\s*(\d{1,2})\s*[月./-]\s*(\d{1,2})", v)
+                if m_bd:
+                    out["birthday"] = f"{int(m_bd.group(1)):04d}-{int(m_bd.group(2)):02d}-{int(m_bd.group(3)):02d}"
+            elif "身長" in k and "height_cm" not in out:
+                m_h = re.search(r"(\d{3}(?:\.\d+)?)", v)
+                if m_h:
+                    out["height_cm"] = float(m_h.group(1))
+            elif "血液型" in k and "blood_type" not in out:
+                out["blood_type"] = v.replace("型", "").strip()
+            elif "出身地" in k and "birthplace" not in out:
+                out["birthplace"] = v.strip()
+            elif "星座" in k and "constellation" not in out:
+                out["constellation"] = v.strip()
+        return out
+
+    def discover_profiles_batch(
+        self,
+        members: list[MemberInfo],
+        bypass_cache: bool = False,
+        max_workers: int = 8,
+    ) -> dict[tuple[str, str], dict[str, Any]]:
+        """Fetch official profile metadata (birthday, height, blood type, birthplace, constellation) in parallel."""
+        if not members:
+            return {}
+        bokuao_map = (
+            self._fetch_bokuao_profile_map(bypass_cache=bypass_cache)
+            if any(m.site_id == "bokuao" for m in members)
+            else {}
+        )
+        found: dict[tuple[str, str], dict[str, Any]] = {}
+
+        def _one(m: MemberInfo) -> tuple[tuple[str, str], dict[str, Any]]:
+            url = self.official_profile_url(m, bokuao_map=bokuao_map)
+            if not url:
+                return (m.site_id, m.member_id), {}
+            try:
+                html = self.http.get_text(
+                    url,
+                    timeout=15.0,
+                    cache_category="html_artist",
+                    bypass_cache=bypass_cache,
+                )
+                return (m.site_id, m.member_id), self.extract_profile_details(html)
+            except Exception:
+                return (m.site_id, m.member_id), {}
+
+        with ThreadPoolExecutor(max_workers=min(max_workers, max(1, len(members)))) as pool:
+            for key, prof in pool.map(_one, members):
+                if prof:
+                    found[key] = prof
+        return found
+
     # ---- StoryNavigation Public Endpoint Session (Zero-CAPTCHA) ----
     def _reset_sn_session(self) -> None:
         if self._sn_session is not None:
@@ -952,6 +1224,8 @@ class InstagramClient:
                 }
                 try:
                     resp = sess.post(url, json=payload, headers=headers, timeout=22.0)
+                    if resp.status_code in (403, 419, 429):
+                        self._emit_risk("429" if resp.status_code == 429 else "blocked", f"IG 镜像源 {endpoint} 返回 HTTP {resp.status_code}")
                     if resp.status_code in (403, 419) and attempt == 1:
                         self._reset_sn_session()
                         continue
@@ -1310,6 +1584,7 @@ class InstagramClient:
                 self.mark_ig_auth_expired()
                 raise PermissionError("IG 登录凭证已失效（HTTP 401）")
             if resp.status_code == 429:
+                self._emit_risk("429", f"Instagram 官方接口 @{clean} 返回 HTTP 429")
                 raise RuntimeError("Instagram 官方接口返回 429（当前节点被限流）")
             resp.raise_for_status()
             try:
@@ -1518,8 +1793,8 @@ class InstagramClient:
         stale = cache.peek(cache_key) if (use_cache and cache is not None) else None
         last_err: Exception | None = None
 
-        # Always try Instagram's official web_profile_info API first (using credentials if valid,
-        # or anonymous official request if credentials expired/absent), then fall back to mirrors.
+        # Always try Instagram's official web_profile_info API first; if rate-limited/blocked and
+        # user is logged in, use headless Playwright WebView GraphQL directly before mirror fallback.
         if time.monotonic() >= self._official_api_down_until:
             try:
                 fast_posts = self.fetch_official_posts(
@@ -1534,8 +1809,26 @@ class InstagramClient:
                     return fast_posts
             except Exception as exc:
                 self._official_api_down_until = time.monotonic() + 120.0
-                self._last_fallback_warning = f"IG 官方接口受限（{exc}），已自动回退镜像源"
-                logger.warning("IG official API failed for @%s (falling back to mirrors): %s", clean, exc)
+                logger.warning("IG official API failed for @%s: %s", clean, exc)
+
+        ig_auth = self.load_ig_auth()
+        if ig_auth.get("ds_user_id") and not ig_auth.get("expired"):
+            wv_map = self.fetch_profiles_via_playwright(
+                [
+                    {
+                        "handle": clean,
+                        "site_id": site_id,
+                        "member_id": member_id,
+                        "member_name_ja": member_name_ja,
+                        "member_name_zh": member_name_zh,
+                    }
+                ]
+            )
+            wv_posts = wv_map.get(clean.lower()) or []
+            if wv_posts:
+                logger.info("IG @%s: Playwright WebView returned %d post(s)", clean, len(wv_posts))
+                return wv_posts
+            self._last_fallback_warning = "IG WebView 暂未捕获到动态，已自动回退镜像源"
 
         # Primary: storynavigation.com public JSON API (works directly in CN without proxy or CAPTCHA)
         try:

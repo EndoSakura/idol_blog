@@ -65,6 +65,12 @@ class NogizakaProvider(BaseBlogProvider):
             seen.add(code)
             img_raw = str(item.get("img") or "").strip()
             avatar_url = urljoin(BASE_URL, img_raw) if (fetch_avatars and img_raw) else ""
+            raw_bday = str(item.get("birthday") or "").strip().replace("/", "-")
+            m_h = re.search(r"(\d+(?:\.\d+)?)", str(item.get("height") or ""))
+            h_cm = float(m_h.group(1)) if m_h else 0.0
+            blood = str(item.get("blood") or "").strip().replace("型", "")
+            bplace = str(item.get("birthplace") or "").strip()
+            constell = str(item.get("constellation") or "").strip()
             members.append(
                 MemberInfo(
                     site_id=self.site_id,
@@ -73,6 +79,11 @@ class NogizakaProvider(BaseBlogProvider):
                     avatar_url=avatar_url,
                     blog_url=f"{LIST_URL}&ct={code}",
                     is_active=True,
+                    birthday=raw_bday,
+                    height_cm=h_cm,
+                    blood_type=blood,
+                    birthplace=bplace,
+                    constellation=constell,
                 )
             )
         return members

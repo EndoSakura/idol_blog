@@ -28,6 +28,9 @@ class BlogMonitor:
         self._wake_event = threading.Event()
         self._thread: threading.Thread | None = None
         self._check_lock = threading.Lock()
+        self._ig_lock = threading.Lock()
+        self._tk_lock = threading.Lock()
+        self._yt_lock = threading.Lock()
         self._running = False
         self._last_check_at = ""
         self._last_check_duration = 0.0
@@ -106,6 +109,18 @@ class BlogMonitor:
         """Wake sleeping loop immediately so updated poll interval takes effect right away."""
         self._wake_event.set()
 
+    def _spawn_secondary(self, lock: threading.Lock, name: str, fn: Any) -> None:
+        if not lock.acquire(blocking=False):
+            return
+
+        def _runner() -> None:
+            try:
+                fn()
+            finally:
+                lock.release()
+
+        threading.Thread(target=_runner, name=name, daemon=True).start()
+
     def _loop(self) -> None:
         # Ensure initial member sync if DB is empty
         if not self.service.storage.list_members(active_only=False):
@@ -142,7 +157,7 @@ class BlogMonitor:
 
             if not self._stop_event.is_set():
                 if now_ts >= self._next_hinata_msg_ts:
-                    self._next_hinata_msg_ts = now_ts + _jitter_seconds(120, stealth)
+                    self._next_hinata_msg_ts = now_ts + _jitter_seconds(60, stealth)
                     st = self.service.hinata_msg_status()
                     if st.get("logged_in"):
                         try:
@@ -178,53 +193,65 @@ class BlogMonitor:
             if not self._stop_event.is_set():
                 ig_cfg = self.service.config.get("instagram", default={}) or {}
                 if bool(ig_cfg.get("monitor_enabled", True)) and now_ts >= self._next_ig_ts:
-                    ig_interval_s = max(2, int(ig_cfg.get("monitor_interval_minutes", 5))) * 60
+                    ig_interval_s = max(2, int(ig_cfg.get("monitor_interval_minutes", 2))) * 60
                     self._next_ig_ts = now_ts + _jitter_seconds(ig_interval_s, stealth)
-                    try:
-                        ig_res = self.service.check_instagram_updates(
-                            force=False,
-                            web_base_url=self._web_base_url,
-                            stop_event=self._stop_event,
-                        )
-                        self._last_ig_check_at = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
-                        self._total_new_ig_posts += len(ig_res.get("new_posts") or [])
-                        self.service.event_bus.publish("monitor_status", self.status())
-                    except Exception as exc:
-                        logger.warning("Instagram monitor check error: %s", exc)
+
+                    def _run_ig() -> None:
+                        try:
+                            ig_res = self.service.check_instagram_updates(
+                                force=False,
+                                web_base_url=self._web_base_url,
+                                stop_event=self._stop_event,
+                            )
+                            self._last_ig_check_at = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+                            self._total_new_ig_posts += len(ig_res.get("new_posts") or [])
+                            self.service.event_bus.publish("monitor_status", self.status())
+                        except Exception as exc:
+                            logger.warning("Instagram monitor check error: %s", exc)
+
+                    self._spawn_secondary(self._ig_lock, "sakamichi-ig-monitor", _run_ig)
 
             if not self._stop_event.is_set():
                 tk_cfg = self.service.config.get("tiktok", default={}) or {}
                 if bool(tk_cfg.get("monitor_enabled", True)) and now_ts >= self._next_tiktok_ts:
-                    tk_interval_s = max(2, int(tk_cfg.get("monitor_interval_minutes", 5))) * 60
+                    tk_interval_s = max(2, int(tk_cfg.get("monitor_interval_minutes", 3))) * 60
                     self._next_tiktok_ts = now_ts + _jitter_seconds(tk_interval_s, stealth)
-                    try:
-                        tk_res = self.service.check_tiktok_updates(
-                            force=False,
-                            web_base_url=self._web_base_url,
-                            stop_event=self._stop_event,
-                        )
-                        self._last_tiktok_check_at = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
-                        self._total_new_tiktok_videos += len(tk_res.get("new_videos") or [])
-                        self.service.event_bus.publish("monitor_status", self.status())
-                    except Exception as exc:
-                        logger.warning("TikTok monitor check error: %s", exc)
+
+                    def _run_tk() -> None:
+                        try:
+                            tk_res = self.service.check_tiktok_updates(
+                                force=False,
+                                web_base_url=self._web_base_url,
+                                stop_event=self._stop_event,
+                            )
+                            self._last_tiktok_check_at = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+                            self._total_new_tiktok_videos += len(tk_res.get("new_videos") or [])
+                            self.service.event_bus.publish("monitor_status", self.status())
+                        except Exception as exc:
+                            logger.warning("TikTok monitor check error: %s", exc)
+
+                    self._spawn_secondary(self._tk_lock, "sakamichi-tk-monitor", _run_tk)
 
             if not self._stop_event.is_set():
                 yt_cfg = self.service.config.get("youtube", default={}) or {}
                 if bool(yt_cfg.get("monitor_enabled", True)) and now_ts >= self._next_youtube_ts:
-                    yt_interval_s = max(3, int(yt_cfg.get("monitor_interval_minutes", 10))) * 60
+                    yt_interval_s = max(2, int(yt_cfg.get("monitor_interval_minutes", 3))) * 60
                     self._next_youtube_ts = now_ts + _jitter_seconds(yt_interval_s, stealth)
-                    try:
-                        yt_res = self.service.check_youtube_updates(
-                            force=False,
-                            web_base_url=self._web_base_url,
-                            stop_event=self._stop_event,
-                        )
-                        self._last_youtube_check_at = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
-                        self._total_new_youtube_videos += len(yt_res.get("new_videos") or [])
-                        self.service.event_bus.publish("monitor_status", self.status())
-                    except Exception as exc:
-                        logger.warning("YouTube monitor check error: %s", exc)
+
+                    def _run_yt() -> None:
+                        try:
+                            yt_res = self.service.check_youtube_updates(
+                                force=False,
+                                web_base_url=self._web_base_url,
+                                stop_event=self._stop_event,
+                            )
+                            self._last_youtube_check_at = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+                            self._total_new_youtube_videos += len(yt_res.get("new_videos") or [])
+                            self.service.event_bus.publish("monitor_status", self.status())
+                        except Exception as exc:
+                            logger.warning("YouTube monitor check error: %s", exc)
+
+                    self._spawn_secondary(self._yt_lock, "sakamichi-yt-monitor", _run_yt)
 
             if not self._stop_event.is_set() and now_ts >= self._next_hm_keepalive_ts:
                 self._next_hm_keepalive_ts = now_ts + 2700.0  # Proactive 45-min Firebase idToken refresh

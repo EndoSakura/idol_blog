@@ -670,15 +670,22 @@ button, input, select { font: inherit; color: inherit; }
 }
 .blog-actions {
   display: flex;
-  gap: 6px;
+  flex-wrap: wrap;
+  gap: 5px;
   margin-top: auto;
 }
 .blog-actions button, .blog-actions a {
-  flex: 1;
+  flex: 0 1 auto;
+  min-width: 0;
   text-align: center;
-  padding: 7px 8px;
+  padding: 6px 7px;
   font-size: 12px;
+  line-height: 1.25;
   border-radius: 9px;
+  white-space: nowrap;
+}
+.blog-actions .primary-btn {
+  flex: 1 1 72px;
 }
 
 .load-more-wrap { text-align: center; margin-top: 18px; }
@@ -1326,6 +1333,258 @@ button, input, select { font: inherit; color: inherit; }
   height: 100%;
   object-fit: cover;
   display: block;
+}
+
+/* ---- Live & Event Schedule Tab ---- */
+.sched-hero-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+  gap: 12px;
+  margin-bottom: 16px;
+}
+.sched-hero-card {
+  background: var(--bg-card);
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  padding: 14px 16px;
+  box-shadow: var(--shadow);
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  position: relative;
+  overflow: hidden;
+}
+.sched-hero-card.site-sakurazaka46 { border-top: 3px solid #f19db5; }
+.sched-hero-card.site-hinatazaka46 { border-top: 3px solid #5bc2e7; }
+.sched-hero-card.site-nogizaka46 { border-top: 3px solid #8b5cf6; }
+.sched-hero-card.site-bokuao { border-top: 3px solid #0ea5e9; }
+
+.sched-countdown {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 9px;
+  border-radius: 999px;
+  font-size: 11.5px;
+  font-weight: 700;
+  background: rgba(236, 72, 153, 0.14);
+  color: #db2777;
+}
+.sched-countdown.today {
+  background: #ef4444;
+  color: #fff;
+}
+.sched-countdown.past {
+  background: rgba(148, 163, 184, 0.18);
+  color: var(--text-3);
+}
+
+.sched-month-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin: 18px 0 10px;
+  padding-bottom: 6px;
+  border-bottom: 1px solid var(--border);
+}
+.sched-month-head h3 {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 700;
+}
+.sched-timeline-list {
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+}
+.sched-row {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 12px 14px;
+  background: var(--bg-card);
+  border: 1px solid var(--border);
+  border-radius: 13px;
+  transition: transform 0.15s, border-color 0.15s;
+}
+.sched-row:hover {
+  transform: translateY(-1px);
+  border-color: color-mix(in srgb, var(--sakura) 45%, var(--border));
+}
+.sched-row-secondary {
+  padding: 8px 12px;
+  opacity: 0.86;
+  background: color-mix(in srgb, var(--bg-card) 60%, var(--bg-soft));
+}
+.sched-row-secondary .sched-date-box {
+  flex: 0 0 56px;
+  padding: 5px 4px;
+}
+.sched-row-secondary .sched-row-title {
+  font-size: 13px;
+  font-weight: 600;
+}
+.sched-cal-pill.is-secondary {
+  opacity: 0.62;
+}
+.sched-date-box {
+  flex: 0 0 64px;
+  text-align: center;
+  padding: 7px 6px;
+  border-radius: 10px;
+  background: var(--bg-soft);
+  border: 1px solid var(--border);
+}
+.sched-date-md {
+  font-size: 13.5px;
+  font-weight: 800;
+  line-height: 1.2;
+}
+.sched-date-wd {
+  font-size: 11px;
+  color: var(--text-3);
+  margin-top: 2px;
+}
+.sched-row-main {
+  flex: 1;
+  min-width: 0;
+}
+.sched-row-title {
+  font-size: 14.5px;
+  font-weight: 700;
+  margin: 4px 0;
+  line-height: 1.35;
+}
+.sched-row-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  font-size: 12px;
+  color: var(--text-2);
+}
+
+.sched-cal-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 12px;
+}
+.sched-calendar {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 6px;
+}
+.sched-cal-dow {
+  text-align: center;
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--text-3);
+  padding: 6px 0;
+}
+.sched-cal-cell {
+  min-height: 98px;
+  padding: 6px;
+  border-radius: 10px;
+  border: 1px solid var(--border);
+  background: var(--bg-card);
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.sched-cal-cell.is-empty {
+  background: transparent;
+  border-color: transparent;
+}
+.sched-cal-cell.is-today {
+  border-color: #ec4899;
+  box-shadow: 0 0 0 1px rgba(236, 72, 153, 0.3);
+}
+.sched-cal-day {
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--text-2);
+}
+.sched-cal-cell.is-today .sched-cal-day {
+  color: #ec4899;
+}
+.sched-cal-pill {
+  display: block;
+  font-size: 11px;
+  line-height: 1.25;
+  padding: 3px 6px;
+  border-radius: 6px;
+  text-decoration: none;
+  color: #fff;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.sched-cal-pill.sakurazaka46 { background: #e8799c; }
+.sched-cal-pill.hinatazaka46 { background: #38bdf8; }
+.sched-cal-pill.nogizaka46 { background: #8b5cf6; }
+.sched-cal-pill.bokuao { background: #0284c7; }
+@media (max-width: 720px) {
+  .sched-calendar { gap: 3px; }
+  .sched-cal-cell { min-height: 68px; padding: 4px; }
+  .sched-row { flex-wrap: wrap; gap: 10px; }
+}
+
+/* FullCalendar Theme Integration */
+.sched-fc-card {
+  padding: 16px;
+  --fc-border-color: var(--border);
+  --fc-page-bg-color: transparent;
+  --fc-neutral-bg-color: var(--bg-soft);
+  --fc-list-event-hover-bg-color: var(--bg-soft);
+  --fc-today-bg-color: rgba(241, 157, 181, 0.14);
+  --fc-button-bg-color: var(--bg-soft);
+  --fc-button-border-color: var(--border);
+  --fc-button-text-color: var(--text-1);
+  --fc-button-hover-bg-color: color-mix(in srgb, var(--sakura) 18%, var(--bg-soft));
+  --fc-button-hover-border-color: var(--sakura);
+  --fc-button-active-bg-color: var(--sakura);
+  --fc-button-active-border-color: var(--sakura);
+  --fc-button-active-text-color: #fff;
+}
+.sched-fc-card .fc .fc-toolbar-title {
+  font-size: 17px;
+  font-weight: 800;
+}
+.sched-fc-card .fc .fc-button {
+  border-radius: 9px;
+  font-size: 12.5px;
+  font-weight: 600;
+  padding: 5px 11px;
+  box-shadow: none !important;
+}
+.sched-fc-card .fc-daygrid-event {
+  border-radius: 6px;
+  padding: 2px 5px;
+  font-size: 11.5px;
+  font-weight: 600;
+  cursor: pointer;
+  border: none;
+}
+.sched-fc-card .fc-daygrid-event.is-secondary-ev {
+  opacity: 0.78;
+  font-weight: 500;
+}
+.sched-fc-card .fc-list-event {
+  cursor: pointer;
+}
+.sched-fc-card .fc-popover {
+  background: var(--bg-card);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  box-shadow: var(--shadow);
+}
+.sched-fc-card .fc-popover-header {
+  background: var(--bg-soft);
+}
+@media (max-width: 720px) {
+  .sched-fc-card { padding: 10px; }
+  .sched-fc-card .fc .fc-toolbar { flex-wrap: wrap; gap: 8px; }
+  .sched-fc-card .fc .fc-toolbar-title { font-size: 15px; }
 }
 .lb-nav {
   position: fixed;
@@ -2605,4 +2864,67 @@ button, input, select { font: inherit; color: inherit; }
   .stats-grid-3 {
     grid-template-columns: 1fr;
   }
+}
+
+/* ---- Global Nav Badges, Read State & Sticky Member Toolbar ---- */
+.nav-pill { position: relative; }
+.nav-badge {
+  position: absolute;
+  top: -3px;
+  right: -3px;
+  min-width: 16px;
+  height: 16px;
+  padding: 0 4px;
+  border-radius: 999px;
+  background: #ef4444;
+  color: #fff;
+  font-size: 10px;
+  font-weight: 800;
+  line-height: 16px;
+  text-align: center;
+  pointer-events: none;
+  box-shadow: 0 1px 4px rgba(239, 68, 68, 0.45);
+}
+.blog-card.is-read .blog-title { color: var(--text-3); font-weight: 500; }
+.blog-card.is-read { opacity: 0.85; }
+#tab-members .toolbar {
+  position: sticky;
+  top: 56px;
+  z-index: 25;
+  background: color-mix(in srgb, var(--bg-page, #f8fafc) 92%, transparent);
+  backdrop-filter: blur(10px);
+  padding: 8px 4px;
+  border-radius: 12px;
+}
+.member-actions {
+  display: flex;
+  gap: 5px;
+  flex-wrap: nowrap;
+}
+.member-actions button {
+  padding: 6px 7px;
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+/* ---- Live Browser Audit Fixes ---- */
+.ig-story-ring-avatar {
+  width: 54px !important;
+  height: 54px !important;
+  min-width: 54px;
+  min-height: 54px;
+  aspect-ratio: 1 / 1;
+  border-radius: 50%;
+  object-fit: cover;
+  flex-shrink: 0;
+  display: block;
+}
+.tk-actions {
+  gap: 4px !important;
+  flex-wrap: nowrap !important;
+}
+.tk-actions button, .tk-actions a {
+  padding: 6px 7px !important;
+  font-size: 12px !important;
+  white-space: nowrap;
 }
